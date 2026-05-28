@@ -15,6 +15,7 @@ import {
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { Checkbox } from '../ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -72,6 +73,10 @@ export const EditConnectionPropertiesModal = ({
   const [group, setGroup] = useState('');
   const [color, setColor] = useState('');
   const [postConnectCommand, setPostConnectCommand] = useState('');
+  const [useSocks5Proxy, setUseSocks5Proxy] = useState(false);
+  const [socks5Host, setSocks5Host] = useState('127.0.0.1');
+  const [socks5Port, setSocks5Port] = useState('1080');
+  const [socks5RemoteDns, setSocks5RemoteDns] = useState(true);
   const [groups, setGroups] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -101,6 +106,11 @@ export const EditConnectionPropertiesModal = ({
       setGroup(activeConnection.group || 'Ungrouped');
       setColor(activeConnection.color || '');
       setPostConnectCommand(activeConnection.post_connect_command || '');
+      const upstreamProxy = activeConnection.upstream_proxy ?? duplicateDraft?.saveRequest.upstream_proxy;
+      setUseSocks5Proxy(!!upstreamProxy);
+      setSocks5Host(upstreamProxy?.host || '127.0.0.1');
+      setSocks5Port(String(upstreamProxy?.port || 1080));
+      setSocks5RemoteDns(upstreamProxy?.remote_dns ?? true);
       api.getGroups().then(setGroups).catch(() => setGroups([]));
     }
   }, [activeConnection, duplicateDraft, isOpen]);
@@ -198,6 +208,12 @@ export const EditConnectionPropertiesModal = ({
         tags: conn.tags,
         agent_forwarding: conn.agent_forwarding ?? draftRequest?.agent_forwarding,
         post_connect_command: postConnectCommand.trim(),
+        upstream_proxy: useSocks5Proxy ? {
+          type: 'socks5',
+          host: socks5Host.trim() || '127.0.0.1',
+          port: parseInt(socks5Port, 10) || 1080,
+          remote_dns: socks5RemoteDns,
+        } : null,
         proxy_chain: draftRequest?.proxy_chain,
       });
       onOpenChange(false);
@@ -422,6 +438,49 @@ export const EditConnectionPropertiesModal = ({
             <p className="text-xs text-theme-text-muted">
               {t('modals.new_connection.post_connect_command_hint')}
             </p>
+          </div>
+
+          <div className="space-y-3 rounded border border-theme-border p-3">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="properties-socks5-proxy"
+                checked={useSocks5Proxy}
+                onCheckedChange={(c) => setUseSocks5Proxy(!!c)}
+              />
+              <Label htmlFor="properties-socks5-proxy" className="font-normal">
+                {t('modals.new_connection.socks5_proxy')}
+              </Label>
+            </div>
+            {useSocks5Proxy && (
+              <div className="grid grid-cols-5 gap-3 pl-6">
+                <div className="col-span-3 grid gap-2">
+                  <Label htmlFor="properties-socks5-host">{t('modals.new_connection.socks5_host')}</Label>
+                  <Input
+                    id="properties-socks5-host"
+                    value={socks5Host}
+                    onChange={(e) => setSocks5Host(e.target.value)}
+                  />
+                </div>
+                <div className="col-span-2 grid gap-2">
+                  <Label htmlFor="properties-socks5-port">{t('modals.new_connection.socks5_port')}</Label>
+                  <Input
+                    id="properties-socks5-port"
+                    value={socks5Port}
+                    onChange={(e) => setSocks5Port(e.target.value)}
+                  />
+                </div>
+                <div className="col-span-5 flex items-center space-x-2">
+                  <Checkbox
+                    id="properties-socks5-remote-dns"
+                    checked={socks5RemoteDns}
+                    onCheckedChange={(c) => setSocks5RemoteDns(!!c)}
+                  />
+                  <Label htmlFor="properties-socks5-remote-dns" className="font-normal">
+                    {t('modals.new_connection.socks5_remote_dns')}
+                  </Label>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Color */}

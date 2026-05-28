@@ -51,6 +51,9 @@ export function buildSaveConnectionRequestFromSaved(
     post_connect_command: hasOverride(overrides, 'post_connect_command')
       ? overrides.post_connect_command
       : connection.post_connect_command ?? saved.post_connect_command ?? null,
+    upstream_proxy: hasOverride(overrides, 'upstream_proxy')
+      ? overrides.upstream_proxy
+      : saved.upstream_proxy,
     proxy_chain: saved.proxy_chain.length
       ? saved.proxy_chain.map((hop) => ({
           host: hop.host,

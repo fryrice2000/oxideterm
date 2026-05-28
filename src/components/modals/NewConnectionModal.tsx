@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '../ui/select';
-import { ProxyHopConfig } from '../../types';
+import { ProxyHopConfig, UpstreamProxyConfig } from '../../types';
 import { api } from '../../lib/api';
 import type { HostKeyStatus } from '../../types';
 import type { TestConnectionRequest, TestConnectionResponse } from '../../lib/api';
@@ -66,6 +66,7 @@ type ConnectFormRequest = {
   passphrase?: string;
   agentForwarding?: boolean;
   postConnectCommand?: string;
+  upstreamProxy?: UpstreamProxyConfig | null;
 };
 
 export const NewConnectionModal = () => {
@@ -113,6 +114,10 @@ export const NewConnectionModal = () => {
   const [agentAvailable, setAgentAvailable] = useState<boolean | null>(null);
   const [agentForwarding, setAgentForwarding] = useState(false);
   const [postConnectCommand, setPostConnectCommand] = useState('');
+  const [useSocks5Proxy, setUseSocks5Proxy] = useState(false);
+  const [socks5Host, setSocks5Host] = useState('127.0.0.1');
+  const [socks5Port, setSocks5Port] = useState('1080');
+  const [socks5RemoteDns, setSocks5RemoteDns] = useState(true);
   const [connectHostKeyStatus, setConnectHostKeyStatus] = useState<HostKeyStatus | null>(null);
   const [pendingConnectRequest, setPendingConnectRequest] = useState<ConnectFormRequest | null>(null);
   const [pendingProxyConnectPlan, setPendingProxyConnectPlan] = useState<SessionTreeConnectPlan | null>(null);
@@ -125,6 +130,16 @@ export const NewConnectionModal = () => {
     : pendingConnectRequest
       ? { host: pendingConnectRequest.host, port: pendingConnectRequest.port }
       : null;
+
+  const buildUpstreamProxy = useCallback((): UpstreamProxyConfig | null => {
+    if (!useSocks5Proxy) return null;
+    return {
+      type: 'socks5',
+      host: socks5Host.trim() || '127.0.0.1',
+      port: parseInt(socks5Port, 10) || 1080,
+      remote_dns: socks5RemoteDns,
+    };
+  }, [socks5Host, socks5Port, socks5RemoteDns, useSocks5Proxy]);
 
   const formatTestFailure = useCallback((result: TestConnectionResponse) => {
     const { summary, detail } = result.diagnostic;
@@ -180,6 +195,7 @@ export const NewConnectionModal = () => {
           agent_forwarding: request.agentForwarding,
           post_connect_command: normalizedPostConnectCommand || null,
           proxy_chain: proxyServers.length > 0 ? proxyServers : undefined,
+          upstream_proxy: request.upstreamProxy,
         });
         window.dispatchEvent(new CustomEvent('saved-connections-changed'));
       } catch (saveErr) {
@@ -203,6 +219,7 @@ export const NewConnectionModal = () => {
     password,
     postConnectCommand,
     proxyServers,
+    buildUpstreamProxy,
     saveConnection,
     savePassword,
     t,
@@ -400,6 +417,7 @@ export const NewConnectionModal = () => {
         passphrase: (authType === 'key' || authType === 'default_key' || authType === 'certificate') && passphrase ? passphrase : undefined,
         agentForwarding,
         postConnectCommand,
+        upstreamProxy: buildUpstreamProxy(),
       };
 
       if (proxyServers.length > 0) {
@@ -427,6 +445,7 @@ export const NewConnectionModal = () => {
             passphrase: request.passphrase,
             agentForwarding: request.agentForwarding,
           },
+          upstreamProxy: request.upstreamProxy,
         });
 
         createdProxyPlan = {
@@ -451,7 +470,7 @@ export const NewConnectionModal = () => {
         return;
       }
 
-      const preflight = await api.sshPreflight({ host: request.host, port: request.port });
+      const preflight = await api.sshPreflight({ host: request.host, port: request.port, upstream_proxy: request.upstreamProxy });
 
       if (preflight.status === 'verified') {
         await executeConnect(request);
@@ -509,6 +528,7 @@ export const NewConnectionModal = () => {
           certPath: hop.cert_path,
           passphrase: hop.passphrase,
         })),
+        upstreamProxy: buildUpstreamProxy(),
       });
 
       if (request.proxy_chain?.length) {
@@ -516,7 +536,7 @@ export const NewConnectionModal = () => {
         return;
       }
 
-      const preflight = await api.sshPreflight({ host, port: parseInt(port) || 22 });
+      const preflight = await api.sshPreflight({ host, port: parseInt(port) || 22, upstream_proxy: request.upstream_proxy });
 
       if (preflight.status === 'verified') {
         await executeTestConnection(request);
@@ -630,7 +650,7 @@ export const NewConnectionModal = () => {
         keyType: testHostKeyStatus.keyType,
         expectedFingerprint: testHostKeyStatus.expectedFingerprint,
       });
-      const preflight = await api.sshPreflight({ host, port: currentPort });
+      const preflight = await api.sshPreflight({ host, port: currentPort, upstream_proxy: pendingTestRequest?.upstream_proxy });
       setTestHostKeyStatus(preflight);
     } catch (e) {
       toastError(t('modals.new_connection.test_failed'), String(e));
@@ -656,6 +676,7 @@ export const NewConnectionModal = () => {
       const preflight = await api.sshPreflight({
         host: currentConnectStep.host,
         port: currentConnectStep.port,
+        upstream_proxy: pendingConnectRequest?.upstreamProxy,
       });
 
       if (pendingProxyConnectPlan) {
@@ -1032,6 +1053,50 @@ export const NewConnectionModal = () => {
               <p className="text-xs text-theme-text-muted">
                 {t('modals.new_connection.post_connect_command_hint')}
               </p>
+            </div>
+
+            <div className="space-y-3 rounded border border-theme-border p-3">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="socks5-proxy"
+                  checked={useSocks5Proxy}
+                  onCheckedChange={(c) => setUseSocks5Proxy(!!c)}
+                />
+                <Label htmlFor="socks5-proxy" className="font-normal">
+                  {t('modals.new_connection.socks5_proxy')}
+                </Label>
+              </div>
+
+              {useSocks5Proxy && (
+                <div className="grid grid-cols-5 gap-3 pl-6">
+                  <div className="col-span-3 grid gap-2">
+                    <Label htmlFor="socks5-host">{t('modals.new_connection.socks5_host')}</Label>
+                    <Input
+                      id="socks5-host"
+                      value={socks5Host}
+                      onChange={(e) => setSocks5Host(e.target.value)}
+                    />
+                  </div>
+                  <div className="col-span-2 grid gap-2">
+                    <Label htmlFor="socks5-port">{t('modals.new_connection.socks5_port')}</Label>
+                    <Input
+                      id="socks5-port"
+                      value={socks5Port}
+                      onChange={(e) => setSocks5Port(e.target.value)}
+                    />
+                  </div>
+                  <div className="col-span-5 flex items-center space-x-2">
+                    <Checkbox
+                      id="socks5-remote-dns"
+                      checked={socks5RemoteDns}
+                      onCheckedChange={(c) => setSocks5RemoteDns(!!c)}
+                    />
+                    <Label htmlFor="socks5-remote-dns" className="font-normal">
+                      {t('modals.new_connection.socks5_remote_dns')}
+                    </Label>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center space-x-2">

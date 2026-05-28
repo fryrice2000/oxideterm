@@ -22,6 +22,7 @@ use super::config::{AuthMethod, SshConfig};
 use super::error::SshError;
 use super::known_hosts::{HostKeyVerification, get_known_hosts};
 use super::session::SshSession;
+use super::socks5::{connect_socks5, upstream_proxy_from_env};
 
 pub type AuthBannerSink = Arc<parking_lot::Mutex<Vec<String>>>;
 
@@ -100,19 +101,6 @@ impl SshClient {
 
         info!("Connecting to SSH server at {}", addr);
 
-        // Resolve address
-        let socket_addr = addr
-            .to_socket_addrs()
-            .map_err(|e| SshError::DnsResolution {
-                address: addr.clone(),
-                message: e.to_string(),
-            })?
-            .next()
-            .ok_or_else(|| SshError::DnsResolution {
-                address: addr.clone(),
-                message: "No address found".to_string(),
-            })?;
-
         // SSH keepalive config (defense-in-depth):
         // Layer 1 (here): russh native keepalive — safety net in case app heartbeat stalls
         // Layer 2: App-level heartbeat (15s) in connection_registry — provides granular
@@ -130,14 +118,50 @@ impl SshClient {
         );
         let auth_banners = handler.auth_banners();
 
+        let proxy = self
+            .config
+            .upstream_proxy
+            .clone()
+            .or_else(upstream_proxy_from_env);
+
         // Connect with timeout
-        let mut handle = tokio::time::timeout(
-            Duration::from_secs(self.config.timeout_secs),
-            client::connect(Arc::new(ssh_config), socket_addr, handler),
-        )
-        .await
-        .map_err(|_| SshError::Timeout("Connection timed out".to_string()))?
-        .map_err(|e| SshError::ConnectionFailed(e.to_string()))?;
+        let mut handle = if let Some(proxy) = proxy {
+            let stream = connect_socks5(
+                &proxy,
+                &self.config.host,
+                self.config.port,
+                self.config.timeout_secs,
+            )
+            .await?;
+            tokio::time::timeout(
+                Duration::from_secs(self.config.timeout_secs),
+                client::connect_stream(Arc::new(ssh_config), stream, handler),
+            )
+            .await
+            .map_err(|_| SshError::Timeout("Connection timed out".to_string()))?
+            .map_err(|e| SshError::ConnectionFailed(e.to_string()))?
+        } else {
+            // Resolve address
+            let socket_addr = addr
+                .to_socket_addrs()
+                .map_err(|e| SshError::DnsResolution {
+                    address: addr.clone(),
+                    message: e.to_string(),
+                })?
+                .next()
+                .ok_or_else(|| SshError::DnsResolution {
+                    address: addr.clone(),
+                    message: "No address found".to_string(),
+                })?;
+
+            tokio::time::timeout(
+                Duration::from_secs(self.config.timeout_secs),
+                client::connect(Arc::new(ssh_config), socket_addr, handler),
+            )
+            .await
+            .map_err(|_| SshError::Timeout("Connection timed out".to_string()))?
+            .map_err(|e| SshError::ConnectionFailed(e.to_string()))?
+        };
 
         debug!("SSH handshake completed");
 

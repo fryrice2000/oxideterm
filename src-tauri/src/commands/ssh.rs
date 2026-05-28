@@ -33,7 +33,8 @@ use crate::session::{
 use crate::sftp::session::SftpRegistry;
 use crate::ssh::{
     ConnectionInfo, ConnectionPoolConfig, ConnectionSummary, HostKeyStatus, SshConnectionRegistry,
-    accept_host_key, check_host_key, get_host_key_cache, get_known_hosts,
+    UpstreamProxyConfig, accept_host_key, check_host_key_with_proxy, get_host_key_cache,
+    get_known_hosts,
 };
 use crate::state::BufferConfig;
 
@@ -564,6 +565,7 @@ pub async fn create_terminal(
         agent_forwarding,
         trust_host_key: None,
         expected_host_key_fingerprint: None,
+        upstream_proxy: None,
     };
 
     // 在 SessionRegistry 创建 session
@@ -1306,6 +1308,8 @@ const PREFLIGHT_TIMEOUT_SECS: u64 = 10;
 pub struct SshPreflightRequest {
     pub host: String,
     pub port: u16,
+    #[serde(default, alias = "upstream_proxy")]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 /// SSH 主机密钥预检查响应
@@ -1330,7 +1334,13 @@ pub struct SshPreflightResponse {
 pub async fn ssh_preflight(request: SshPreflightRequest) -> Result<SshPreflightResponse, String> {
     info!("SSH preflight check: {}:{}", request.host, request.port);
 
-    let status = check_host_key(&request.host, request.port, PREFLIGHT_TIMEOUT_SECS).await;
+    let status = check_host_key_with_proxy(
+        &request.host,
+        request.port,
+        PREFLIGHT_TIMEOUT_SECS,
+        request.upstream_proxy,
+    )
+    .await;
 
     Ok(SshPreflightResponse { status })
 }

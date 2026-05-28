@@ -260,6 +260,7 @@ export async function connectToSaved(
         savedConnectionId: connectionId,
         hops,
         target,
+        upstreamProxy: savedConn.upstream_proxy,
       };
 
       const expandResult = await expandManualPreset(request);
@@ -328,6 +329,7 @@ export async function connectToSaved(
         passphrase: savedConn.passphrase,
         displayName: savedConn.name,
         agentForwarding: savedConn.agent_forwarding,
+        upstreamProxy: savedConn.upstream_proxy,
       });
 
       return continueConnectToSavedPlan({

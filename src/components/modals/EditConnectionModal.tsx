@@ -14,9 +14,10 @@ import {
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { Checkbox } from '../ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { ConnectionInfo } from '../../types';
+import { ConnectionInfo, UpstreamProxyConfig } from '../../types';
 import { useAppStore } from '../../store/appStore';
 import { useSessionTreeStore } from '../../store/sessionTreeStore';
 import { api } from '../../lib/api';
@@ -28,6 +29,7 @@ export type EditConnectionSubmitPayload = {
   keyPath?: string;
   certPath?: string;
   passphrase?: string;
+  upstreamProxy?: UpstreamProxyConfig | null;
 };
 
 interface EditConnectionModalProps {
@@ -56,6 +58,10 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
   const [passphrase, setPassphrase] = useState('');
   const [authType, setAuthType] = useState<'password' | 'key' | 'agent' | 'certificate'>('password');
   const [group, setGroup] = useState('');
+  const [useSocks5Proxy, setUseSocks5Proxy] = useState(false);
+  const [socks5Host, setSocks5Host] = useState('127.0.0.1');
+  const [socks5Port, setSocks5Port] = useState('1080');
+  const [socks5RemoteDns, setSocks5RemoteDns] = useState(true);
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState('');
 
@@ -75,10 +81,24 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
       setGroup(connection.group || '');
       setPassword('');
       setPassphrase('');
+      setUseSocks5Proxy(!!connection.upstream_proxy);
+      setSocks5Host(connection.upstream_proxy?.host || '127.0.0.1');
+      setSocks5Port(String(connection.upstream_proxy?.port || 1080));
+      setSocks5RemoteDns(connection.upstream_proxy?.remote_dns ?? true);
       setError('');
       loadGroups();
     }
   }, [open, connection, loadGroups]);
+
+  const buildUpstreamProxy = (): UpstreamProxyConfig | null => {
+    if (!useSocks5Proxy) return null;
+    return {
+      type: 'socks5',
+      host: socks5Host.trim() || '127.0.0.1',
+      port: parseInt(socks5Port, 10) || 1080,
+      remote_dns: socks5RemoteDns,
+    };
+  };
 
   const handleConnect = async () => {
     if (!connection) return;
@@ -95,6 +115,7 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
           keyPath: authType === 'key' || authType === 'certificate' ? keyPath : undefined,
           certPath: authType === 'certificate' ? certPath : undefined,
           passphrase: (authType === 'key' || authType === 'certificate') && passphrase ? passphrase : undefined,
+          upstreamProxy: buildUpstreamProxy(),
         });
       } else {
         // Build the preset chain request (direct connection, no hops)
@@ -107,6 +128,7 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
           keyPath: authType === 'key' || authType === 'certificate' ? keyPath : undefined,
           certPath: authType === 'certificate' ? certPath : undefined,
           passphrase: (authType === 'key' || authType === 'certificate') && passphrase ? passphrase : undefined,
+          upstreamProxy: buildUpstreamProxy(),
         };
 
         // Expand the preset into a session tree node
@@ -115,6 +137,7 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
           savedConnectionId: connection.id,
           hops: [],
           target,
+          upstreamProxy: target.upstreamProxy,
         });
 
         // Connect via the session tree
@@ -261,6 +284,51 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          <div className="space-y-3 rounded border border-theme-border p-3">
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="edit-socks5-proxy"
+                checked={useSocks5Proxy}
+                onCheckedChange={(c) => setUseSocks5Proxy(!!c)}
+              />
+              <Label htmlFor="edit-socks5-proxy" className="font-normal text-theme-text">
+                {t('modals.new_connection.socks5_proxy')}
+              </Label>
+            </div>
+            {useSocks5Proxy && (
+              <div className="grid grid-cols-5 gap-3 pl-6">
+                <div className="col-span-3 space-y-2">
+                  <Label htmlFor="edit-socks5-host" className="text-theme-text">{t('modals.new_connection.socks5_host')}</Label>
+                  <Input
+                    id="edit-socks5-host"
+                    value={socks5Host}
+                    onChange={(e) => setSocks5Host(e.target.value)}
+                    className="bg-theme-bg-panel border-theme-border text-theme-text focus-visible:ring-theme-accent"
+                  />
+                </div>
+                <div className="col-span-2 space-y-2">
+                  <Label htmlFor="edit-socks5-port" className="text-theme-text">{t('modals.new_connection.socks5_port')}</Label>
+                  <Input
+                    id="edit-socks5-port"
+                    value={socks5Port}
+                    onChange={(e) => setSocks5Port(e.target.value)}
+                    className="bg-theme-bg-panel border-theme-border text-theme-text focus-visible:ring-theme-accent"
+                  />
+                </div>
+                <div className="col-span-5 flex items-center space-x-2">
+                  <Checkbox
+                    id="edit-socks5-remote-dns"
+                    checked={socks5RemoteDns}
+                    onCheckedChange={(c) => setSocks5RemoteDns(!!c)}
+                  />
+                  <Label htmlFor="edit-socks5-remote-dns" className="font-normal text-theme-text">
+                    {t('modals.new_connection.socks5_remote_dns')}
+                  </Label>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

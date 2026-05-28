@@ -35,7 +35,7 @@ use crate::sftp::session::SftpRegistry;
 use crate::ssh::{
     ProxyChain, ProxyConnectEndpoint, ProxyConnectEndpointKind, ProxyConnectError,
     ProxyConnectOperation, ProxyHop, SshClient, SshConfig, SshConnectionRegistry, SshError,
-    connect_via_proxy_for_test,
+    UpstreamProxyConfig, connect_via_proxy_for_test,
 };
 use zeroize::Zeroizing;
 
@@ -53,6 +53,8 @@ pub struct ConnectRequest {
     pub rows: u32,
     pub name: Option<String>,
     pub proxy_chain: Option<Vec<ProxyChainRequest>>,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
     #[serde(default)]
     pub trust_host_key: Option<bool>,
     #[serde(default)]
@@ -362,6 +364,7 @@ pub async fn establish_connection(
         agent_forwarding: false,
         trust_host_key: request.trust_host_key,
         expected_host_key_fingerprint: request.expected_host_key_fingerprint.clone(),
+        upstream_proxy: request.upstream_proxy.clone(),
     };
 
     // 检查是否有可复用的连接
@@ -987,6 +990,7 @@ pub async fn test_connection(request: ConnectRequest) -> Result<TestConnectionRe
             cols: request.cols,
             rows: request.rows,
             proxy_chain: None,
+            upstream_proxy: request.upstream_proxy.clone(),
             strict_host_key_checking: true,
             trust_host_key: request.trust_host_key,
             expected_host_key_fingerprint: request.expected_host_key_fingerprint.clone(),
@@ -1168,6 +1172,7 @@ mod tests {
             ]),
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         };
 
         let diagnostic = build_proxy_failure_diagnostic(
@@ -1223,6 +1228,7 @@ mod tests {
             }]),
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         };
 
         let diagnostic = build_proxy_failure_diagnostic(

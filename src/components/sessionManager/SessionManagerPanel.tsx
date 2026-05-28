@@ -262,6 +262,7 @@ export const SessionManagerPanel = () => {
           tags: saveRequest.tags ?? conn.tags,
           agent_forwarding: saveRequest.agent_forwarding,
           post_connect_command: saveRequest.post_connect_command ?? null,
+          upstream_proxy: saveRequest.upstream_proxy ?? null,
         },
         saveRequest,
       });
@@ -407,6 +408,7 @@ export const SessionManagerPanel = () => {
     keyPath,
     certPath,
     passphrase,
+    upstreamProxy,
   }: EditConnectionSubmitPayload) => {
     await prepareTestConnection(
       `${connection.username}@${connection.host}:${connection.port}`,
@@ -420,6 +422,7 @@ export const SessionManagerPanel = () => {
         keyPath,
         certPath,
         passphrase,
+        upstreamProxy,
       }),
     );
   }, [prepareTestConnection]);

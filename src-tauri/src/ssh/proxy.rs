@@ -40,6 +40,7 @@ use super::auth::{
 use super::client::ClientHandler;
 use super::config::AuthMethod;
 use super::error::SshError;
+use super::socks5::{connect_socks5, upstream_proxy_from_env};
 use zeroize::Zeroizing;
 
 use crate::session::tree::MAX_CHAIN_DEPTH;
@@ -381,7 +382,6 @@ async fn direct_connect(
     trust_unknown_host: Option<bool>,
 ) -> Result<Handle<ClientHandler>, SshError> {
     let addr = format!("{}:{}", hop.host, hop.port);
-    let socket_addr = resolve_socket_addr(&addr)?;
 
     info!("Connecting to jump host at {}", addr);
 
@@ -391,14 +391,28 @@ async fn direct_connect(
     // Use non-strict mode for jump hosts (auto-accept unknown)
     let handler = build_proxy_client_handler(hop.host.clone(), hop.port, trust_unknown_host);
 
-    // Connect with timeout
-    let mut handle = tokio::time::timeout(
-        Duration::from_secs(timeout_secs),
-        client::connect(Arc::new(ssh_config), socket_addr, handler),
-    )
-    .await
-    .map_err(|_| SshError::Timeout(format!("Connection to {} timed out", addr)))?
-    .map_err(|e| SshError::ConnectionFailed(e.to_string()))?;
+    // Connect with timeout. An upstream SOCKS5 proxy only applies to the
+    // local -> first-hop transport; subsequent hops already run over SSH
+    // direct-tcpip channels.
+    let mut handle = if let Some(proxy) = upstream_proxy_from_env() {
+        let stream = connect_socks5(&proxy, &hop.host, hop.port, timeout_secs).await?;
+        tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            client::connect_stream(Arc::new(ssh_config), stream, handler),
+        )
+        .await
+        .map_err(|_| SshError::Timeout(format!("Connection to {} timed out", addr)))?
+        .map_err(|e| SshError::ConnectionFailed(e.to_string()))?
+    } else {
+        let socket_addr = resolve_socket_addr(&addr)?;
+        tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            client::connect(Arc::new(ssh_config), socket_addr, handler),
+        )
+        .await
+        .map_err(|_| SshError::Timeout(format!("Connection to {} timed out", addr)))?
+        .map_err(|e| SshError::ConnectionFailed(e.to_string()))?
+    };
 
     debug!("SSH handshake with jump host completed");
 

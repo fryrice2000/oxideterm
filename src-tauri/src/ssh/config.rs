@@ -38,6 +38,14 @@ pub struct SshConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_chain: Option<Vec<ProxyHopConfig>>,
 
+    /// Optional upstream proxy for the initial TCP transport.
+    ///
+    /// This is distinct from `proxy_chain`: proxy_chain means SSH ProxyJump
+    /// hops, while upstream_proxy means "dial the SSH server through a local
+    /// proxy such as V2Ray/Clash".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
+
     /// Strict host key checking (default: false for user-friendly behavior)
     /// - true: reject connections to unknown hosts
     /// - false: auto-accept unknown hosts, still reject changed keys
@@ -76,6 +84,31 @@ pub struct ProxyHopConfig {
 
     /// Authentication method for the jump host
     pub auth: AuthMethod,
+}
+
+/// Upstream proxy configuration for creating the initial SSH transport.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpstreamProxyConfig {
+    /// Proxy protocol. The first implementation supports SOCKS5.
+    #[serde(rename = "type", alias = "proxy_type")]
+    pub proxy_type: UpstreamProxyType,
+
+    /// Proxy host, e.g. 127.0.0.1.
+    pub host: String,
+
+    /// Proxy port, e.g. 1080.
+    pub port: u16,
+
+    /// Whether the target hostname should be sent to the proxy for remote DNS.
+    #[serde(default = "default_remote_dns")]
+    pub remote_dns: bool,
+}
+
+/// Supported upstream proxy protocols.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UpstreamProxyType {
+    Socks5,
 }
 
 /// Authentication methods supported
@@ -154,6 +187,10 @@ fn default_rows() -> u32 {
     24
 }
 
+fn default_remote_dns() -> bool {
+    true
+}
+
 impl Default for SshConfig {
     fn default() -> Self {
         Self {
@@ -167,6 +204,7 @@ impl Default for SshConfig {
             cols: 80,
             rows: 24,
             proxy_chain: None,
+            upstream_proxy: None,
             strict_host_key_checking: false,
             trust_host_key: None,
             expected_host_key_fingerprint: None,

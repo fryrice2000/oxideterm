@@ -86,6 +86,7 @@ import {
   RagCollectionStats,
   RagPendingEmbedding,
   RagSearchResult,
+  UpstreamProxyConfig,
 } from '../types';
 import type { PluginManifest, UrlInstallResult } from '../types/plugin';
 
@@ -163,6 +164,7 @@ type TestConnectionRequestOptions = {
   trust_host_key?: boolean;
   expected_host_key_fingerprint?: string;
   proxy_chain?: TestConnectionProxyHop[];
+  upstream_proxy?: UpstreamProxyConfig | null;
 };
 
 export type TestConnectionProxyHop =
@@ -306,6 +308,7 @@ export type SavedConnectionProxyHopForConnect = {
   cert_path?: string;
   passphrase?: string;
   agent_forwarding: boolean;
+  upstream_proxy?: UpstreamProxyConfig | null;
 };
 
 export type SavedConnectionForConnect = {
@@ -320,6 +323,7 @@ export type SavedConnectionForConnect = {
   name: string;
   agent_forwarding: boolean;
   post_connect_command?: string | null;
+  upstream_proxy?: UpstreamProxyConfig | null;
   proxy_chain: SavedConnectionProxyHopForConnect[];
 };
 

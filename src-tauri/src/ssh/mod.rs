@@ -31,10 +31,11 @@ mod proxy;
 #[cfg(test)]
 mod proxy_integration_tests;
 mod session;
+mod socks5;
 
 pub use agent::{SshAgentClient, is_agent_available};
 pub use client::{ClientHandler, SshClient};
-pub use config::{AuthMethod, ProxyHopConfig, SshConfig};
+pub use config::{AuthMethod, ProxyHopConfig, SshConfig, UpstreamProxyConfig, UpstreamProxyType};
 pub use connection_registry::{
     AcquiredSftpMeta, ConnectionEntry, ConnectionInfo, ConnectionPoolConfig, ConnectionPoolStats,
     ConnectionRegistryError, ConnectionState, ConnectionSummary, RemoteEnvDetectionReason,
@@ -48,7 +49,8 @@ pub use keyboard_interactive::{
 };
 pub use known_hosts::{HostKeyVerification, KnownHostsStore, get_known_hosts};
 pub use preflight::{
-    HostKeyCache, HostKeyStatus, accept_host_key, check_host_key, get_host_key_cache,
+    HostKeyCache, HostKeyStatus, accept_host_key, check_host_key, check_host_key_with_proxy,
+    get_host_key_cache,
 };
 pub use proxy::{
     ProxyChain, ProxyConnectEndpoint, ProxyConnectEndpointKind, ProxyConnectError,
@@ -58,3 +60,4 @@ pub use proxy::{
 pub use session::{
     DEFAULT_PTY_MODES, ExtendedSessionHandle, SessionCommand, SessionHandle, SshSession,
 };
+pub use socks5::{connect_socks5, upstream_proxy_from_env};

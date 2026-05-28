@@ -400,6 +400,7 @@ mod tests {
             agent_forwarding: false,
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         };
 
         let reconnector = SessionReconnector::new(
@@ -432,6 +433,7 @@ mod tests {
             agent_forwarding: false,
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         };
 
         let reconnector = SessionReconnector::new(
@@ -459,6 +461,7 @@ mod tests {
             agent_forwarding: true,
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         };
 
         let reconnector = SessionReconnector::new(

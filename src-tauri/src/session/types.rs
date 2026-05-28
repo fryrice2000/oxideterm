@@ -12,6 +12,7 @@ use super::command_facts::CommandFactStore;
 use super::history_archive::TerminalHistoryArchive;
 use super::scroll_buffer::ScrollBuffer;
 use super::state::{SessionState, SessionStateMachine};
+use crate::ssh::UpstreamProxyConfig;
 use crate::ssh::{HandleController, SessionCommand};
 use crate::state::BufferConfig;
 
@@ -50,6 +51,9 @@ pub struct SessionConfig {
     /// Expected fingerprint captured during preflight confirmation
     #[serde(default)]
     pub expected_host_key_fingerprint: Option<String>,
+    /// Optional upstream proxy for the first TCP dial of this connection.
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 fn default_cols() -> u32 {
@@ -80,6 +84,7 @@ impl SessionConfig {
             agent_forwarding: false,
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         }
     }
 
@@ -103,6 +108,7 @@ impl SessionConfig {
             agent_forwarding: false,
             trust_host_key: None,
             expected_host_key_fingerprint: None,
+            upstream_proxy: None,
         }
     }
 

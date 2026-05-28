@@ -31,6 +31,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::types::AuthMethod;
+use crate::ssh::UpstreamProxyConfig;
 
 /// 最大跳板链深度，防止无限嵌套
 pub const MAX_CHAIN_DEPTH: u32 = 32;
@@ -99,6 +100,9 @@ pub struct NodeConnection {
     /// Enable SSH agent forwarding
     #[serde(default)]
     pub agent_forwarding: bool,
+    /// Optional upstream proxy for root nodes.
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 impl NodeConnection {
@@ -111,6 +115,7 @@ impl NodeConnection {
             auth: AuthMethod::Agent,
             display_name: None,
             agent_forwarding: false,
+            upstream_proxy: None,
         }
     }
 

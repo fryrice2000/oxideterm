@@ -872,6 +872,7 @@ fn build_saved_connection(
         color: imported.color,
         tags: imported.tags,
         proxy_chain: imported.proxy_chain,
+        upstream_proxy: None,
     }
 }
 
@@ -905,6 +906,7 @@ fn merge_saved_connection(
         } else {
             existing.proxy_chain.clone()
         },
+        upstream_proxy: existing.upstream_proxy.clone(),
     }
 }
 
@@ -2072,6 +2074,7 @@ mod tests {
                 },
                 agent_forwarding: false,
             }],
+            upstream_proxy: None,
         }
     }
 
@@ -2204,6 +2207,7 @@ mod tests {
                 },
                 agent_forwarding: false,
             }],
+            upstream_proxy: None,
         };
 
         let stale = stale_keychain_ids(

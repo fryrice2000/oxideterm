@@ -24,8 +24,10 @@ use russh::keys::PublicKey;
 use serde::Serialize;
 use tracing::{debug, info, warn};
 
+use super::config::UpstreamProxyConfig;
 use super::error::SshError;
 use super::known_hosts::{HostKeyVerification, KnownHostsStore, get_known_hosts};
+use super::socks5::{connect_socks5, upstream_proxy_from_env};
 
 /// Cache TTL for verified hosts (1 hour)
 const CACHE_TTL_SECS: u64 = 3600;
@@ -276,6 +278,15 @@ impl client::Handler for PreflightHandler {
 /// This initiates an SSH handshake but aborts after receiving the host key.
 /// The result indicates whether the host is known and trusted.
 pub async fn check_host_key(host: &str, port: u16, timeout_secs: u64) -> HostKeyStatus {
+    check_host_key_with_proxy(host, port, timeout_secs, None).await
+}
+
+pub async fn check_host_key_with_proxy(
+    host: &str,
+    port: u16,
+    timeout_secs: u64,
+    upstream_proxy: Option<UpstreamProxyConfig>,
+) -> HostKeyStatus {
     // Check cache first
     if get_host_key_cache().get_verified(host, port).is_some() {
         debug!("Using cached verification for {}:{}", host, port);
@@ -284,23 +295,6 @@ pub async fn check_host_key(host: &str, port: u16, timeout_secs: u64) -> HostKey
 
     let addr = format!("{}:{}", host, port);
     debug!("Starting preflight check for {}", addr);
-
-    // Resolve address
-    let socket_addr = match addr.to_socket_addrs() {
-        Ok(mut addrs) => match addrs.next() {
-            Some(addr) => addr,
-            None => {
-                return HostKeyStatus::Error {
-                    message: format!("Could not resolve address: {}", addr),
-                };
-            }
-        },
-        Err(e) => {
-            return HostKeyStatus::Error {
-                message: format!("DNS resolution failed: {}", e),
-            };
-        }
-    };
 
     // Create handler to capture host key
     let handler = PreflightHandler::new(host.to_string(), port);
@@ -313,11 +307,45 @@ pub async fn check_host_key(host: &str, port: u16, timeout_secs: u64) -> HostKey
     };
 
     // Attempt connection - we expect this to fail after capturing the key
-    let connect_result = tokio::time::timeout(
-        Duration::from_secs(timeout_secs),
-        client::connect(Arc::new(ssh_config), socket_addr, handler),
-    )
-    .await;
+    let connect_result = if let Some(proxy) = upstream_proxy.or_else(upstream_proxy_from_env) {
+        match connect_socks5(&proxy, host, port, timeout_secs).await {
+            Ok(stream) => {
+                tokio::time::timeout(
+                    Duration::from_secs(timeout_secs),
+                    client::connect_stream(Arc::new(ssh_config), stream, handler),
+                )
+                .await
+            }
+            Err(e) => {
+                return HostKeyStatus::Error {
+                    message: format!("SOCKS5 preflight connection failed: {}", e),
+                };
+            }
+        }
+    } else {
+        // Resolve address
+        let socket_addr = match addr.to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(addr) => addr,
+                None => {
+                    return HostKeyStatus::Error {
+                        message: format!("Could not resolve address: {}", addr),
+                    };
+                }
+            },
+            Err(e) => {
+                return HostKeyStatus::Error {
+                    message: format!("DNS resolution failed: {}", e),
+                };
+            }
+        };
+
+        tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            client::connect(Arc::new(ssh_config), socket_addr, handler),
+        )
+        .await
+    };
 
     // Check if we captured a result before the connection failed/aborted
     if let Some(status) = result_ref.lock().await.take() {

@@ -12,6 +12,7 @@ use crate::config::{
     load_ssh_config_content, parse_ssh_config, portable_aware_app_data_dir,
     resolve_ssh_config_host, resolve_ssh_config_host_content,
 };
+use crate::ssh::UpstreamProxyConfig;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use parking_lot::RwLock;
 use rand::RngCore;
@@ -548,6 +549,8 @@ pub struct ConnectionInfo {
     pub agent_forwarding: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_connect_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_chain: Vec<ProxyHopInfo>,
 }
@@ -735,6 +738,7 @@ impl From<&SavedConnection> for ConnectionInfo {
             tags: conn.tags.clone(),
             agent_forwarding: conn.options.agent_forwarding,
             post_connect_command: conn.options.post_connect_command.clone(),
+            upstream_proxy: conn.upstream_proxy.clone(),
             proxy_chain,
         }
     }
@@ -1121,6 +1125,7 @@ fn build_saved_connection_from_sync_payload(
         color: payload.color.clone(),
         tags: payload.tags.clone(),
         proxy_chain,
+        upstream_proxy: payload.upstream_proxy.clone(),
     })
 }
 
@@ -1276,6 +1281,8 @@ pub struct SaveConnectionRequest {
     pub agent_forwarding: Option<bool>,
     #[serde(default)]
     pub post_connect_command: Option<String>,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
     pub proxy_chain: Option<Vec<ProxyHopRequest>>, // Multi-hop proxy chain
 }
 
@@ -1806,6 +1813,7 @@ pub async fn save_connection(
             conn.username = request.username;
             conn.color = request.color;
             conn.tags = request.tags;
+            conn.upstream_proxy = request.upstream_proxy.clone();
             if let Some(agent_forwarding) = request.agent_forwarding {
                 conn.options.agent_forwarding = agent_forwarding;
             }
@@ -1972,6 +1980,7 @@ pub async fn save_connection(
                 color: request.color,
                 tags: request.tags,
                 proxy_chain,
+                upstream_proxy: request.upstream_proxy.clone(),
             };
 
             if let Some(ref group) = group {
@@ -2254,6 +2263,7 @@ mod tests {
                 },
                 agent_forwarding: false,
             }],
+            upstream_proxy: None,
         };
 
         let ids = collect_connection_keychain_ids(&connection);
@@ -2313,6 +2323,7 @@ mod tests {
             color: None,
             tags: Vec::new(),
             proxy_chain: Vec::new(),
+            upstream_proxy: None,
         });
 
         let snapshot = SavedConnectionsSyncSnapshot {
@@ -2339,6 +2350,7 @@ mod tests {
                     tags: vec!["prod".to_string()],
                     agent_forwarding: true,
                     post_connect_command: Some("cd /srv/prod".to_string()),
+                    upstream_proxy: None,
                     proxy_chain: Vec::new(),
                 }),
             }],
@@ -2408,6 +2420,7 @@ mod tests {
                     agent_forwarding: false,
                 },
             ],
+            upstream_proxy: None,
         });
 
         let snapshot = SavedConnectionsSyncSnapshot {
@@ -2434,6 +2447,7 @@ mod tests {
                     tags: Vec::new(),
                     agent_forwarding: false,
                     post_connect_command: None,
+                    upstream_proxy: None,
                     proxy_chain: vec![ProxyHopInfo {
                         host: "jump-a.example.com".to_string(),
                         port: 22,
@@ -2490,6 +2504,7 @@ mod tests {
                     tags: Vec::new(),
                     agent_forwarding: false,
                     post_connect_command: None,
+                    upstream_proxy: None,
                     proxy_chain: vec![ProxyHopInfo {
                         host: "jump.example.com".to_string(),
                         port: 22,
@@ -2574,6 +2589,7 @@ mod tests {
                     tags: Vec::new(),
                     agent_forwarding: false,
                     post_connect_command: None,
+                    upstream_proxy: None,
                     proxy_chain: Vec::new(),
                 }),
             }],
@@ -2863,6 +2879,7 @@ pub async fn import_ssh_host(
         color: None,
         tags: vec!["ssh-config".to_string()],
         proxy_chain,
+        upstream_proxy: None,
     };
 
     {
@@ -2972,6 +2989,7 @@ pub async fn import_ssh_hosts(
             color: None,
             tags: vec!["ssh-config".to_string()],
             proxy_chain,
+            upstream_proxy: None,
         };
 
         {
@@ -3074,6 +3092,7 @@ pub struct SavedConnectionForConnect {
     pub name: String,
     pub agent_forwarding: bool,
     pub post_connect_command: Option<String>,
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
     pub proxy_chain: Vec<ProxyHopForConnect>,
 }
 
@@ -3138,6 +3157,7 @@ pub async fn get_saved_connection_for_connect(
         name: conn.name.clone(),
         agent_forwarding: conn.options.agent_forwarding,
         post_connect_command: conn.options.post_connect_command.clone(),
+        upstream_proxy: conn.upstream_proxy.clone(),
         proxy_chain,
     })
 }

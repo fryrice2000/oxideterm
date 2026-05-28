@@ -238,6 +238,7 @@ export interface ConnectionPoolStats {
 export interface SshPreflightRequest {
   host: string;
   port: number;
+  upstream_proxy?: UpstreamProxyConfig | null;
 }
 
 /**
@@ -416,6 +417,13 @@ export interface ProxyHopConfig {
   agent_forwarding?: boolean;
 }
 
+export interface UpstreamProxyConfig {
+  type: 'socks5';
+  host: string;
+  port: number;
+  remote_dns?: boolean;
+}
+
 export interface ConnectRequest {
   host: string;
   port: number;
@@ -429,6 +437,7 @@ export interface ConnectRequest {
   name?: string;
   group?: string;
   proxy_chain?: ProxyHopConfig[];
+  upstream_proxy?: UpstreamProxyConfig | null;
 }
 
 // Persisted Session Types
@@ -552,6 +561,7 @@ export interface ConnectionInfo {
   agent_forwarding?: boolean;
   post_connect_command?: string | null;
   proxy_chain?: ProxyHopInfo[];
+  upstream_proxy?: UpstreamProxyConfig | null;
 }
 
 export interface OxideMetadata {
@@ -700,6 +710,7 @@ export interface SaveConnectionRequest {
   agent_forwarding?: boolean;
   post_connect_command?: string | null;
   proxy_chain?: SaveProxyHopRequest[];
+  upstream_proxy?: UpstreamProxyConfig | null;
 }
 
 /** Proxy hop request with credentials for save_connection */
@@ -1494,6 +1505,7 @@ export interface ConnectServerRequest {
   passphrase?: string;
   displayName?: string;
   agentForwarding?: boolean;
+  upstreamProxy?: UpstreamProxyConfig | null;
 }
 
 /**
@@ -1511,6 +1523,7 @@ export interface DrillDownRequest {
   passphrase?: string;
   displayName?: string;
   agentForwarding?: boolean;
+  upstreamProxy?: UpstreamProxyConfig | null;
 }
 
 /**
@@ -1526,6 +1539,7 @@ export interface HopInfo {
   certPath?: string;
   passphrase?: string;
   agentForwarding?: boolean;
+  upstreamProxy?: UpstreamProxyConfig | null;
 }
 
 /**
@@ -1535,6 +1549,7 @@ export interface ConnectPresetChainRequest {
   savedConnectionId: string;
   hops: HopInfo[];
   target: HopInfo;
+  upstreamProxy?: UpstreamProxyConfig | null;
 }
 
 /**

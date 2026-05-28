@@ -9,6 +9,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::ssh::UpstreamProxyConfig;
+
 /// Current configuration version
 pub const CONFIG_VERSION: u32 = 1;
 pub const CONNECTION_TOMBSTONE_RETENTION_DAYS: i64 = 30;
@@ -141,6 +143,10 @@ pub struct SavedConnection {
     /// Target server info is always in host/port/username fields
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_chain: Vec<ProxyHopConfig>,
+
+    /// Optional upstream SOCKS5 proxy for the first TCP dial of this saved connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -180,6 +186,7 @@ impl SavedConnection {
             color: None,
             tags: Vec::new(),
             proxy_chain: Vec::new(),
+            upstream_proxy: None,
         }
     }
 
@@ -211,6 +218,7 @@ impl SavedConnection {
             color: None,
             tags: Vec::new(),
             proxy_chain: Vec::new(),
+            upstream_proxy: None,
         }
     }
 

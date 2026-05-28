@@ -1195,6 +1195,7 @@ impl SshConnectionRegistry {
             cols: config.cols,
             rows: config.rows,
             proxy_chain: None,
+            upstream_proxy: config.upstream_proxy.clone(),
             strict_host_key_checking: false,
             trust_host_key: config.trust_host_key,
             expected_host_key_fingerprint: config.expected_host_key_fingerprint.clone(),
@@ -1743,6 +1744,7 @@ impl SshConnectionRegistry {
             if conn.config.host == config.host
                 && conn.config.port == config.port
                 && conn.config.username == config.username
+                && conn.config.upstream_proxy == config.upstream_proxy
             {
                 // 检查连接是否还活着
                 if conn.handle_controller.is_connected() {
@@ -1774,6 +1776,7 @@ impl SshConnectionRegistry {
             if conn.config.host != config.host
                 || conn.config.port != config.port
                 || conn.config.username != config.username
+                || conn.config.upstream_proxy != config.upstream_proxy
             {
                 continue;
             }
@@ -3367,6 +3370,7 @@ mod tests {
                 agent_forwarding: false,
                 trust_host_key: None,
                 expected_host_key_fingerprint: None,
+                upstream_proxy: None,
             },
             handle_controller: {
                 // 创建一个 mock controller
@@ -3459,6 +3463,7 @@ mod tests {
                 agent_forwarding: false,
                 trust_host_key: None,
                 expected_host_key_fingerprint: None,
+                upstream_proxy: None,
             },
             handle_controller: HandleController::new(tx),
             state: RwLock::new(ConnectionState::Active),

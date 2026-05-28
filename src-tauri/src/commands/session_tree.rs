@@ -16,7 +16,9 @@ use tokio::sync::RwLock;
 use crate::session::AuthMethod;
 use crate::session::tree::{FlatNode, NodeConnection, NodeOrigin, NodeState, SessionTree};
 use crate::session::types::SessionConfig;
-use crate::ssh::{HostKeyStatus, SshConnectionRegistry, check_host_key};
+use crate::ssh::{
+    HostKeyStatus, SshConnectionRegistry, UpstreamProxyConfig, check_host_key_with_proxy,
+};
 use zeroize::Zeroizing;
 
 use super::forwarding::ForwardingRegistry;
@@ -93,6 +95,8 @@ pub struct ConnectServerRequest {
     pub display_name: Option<String>,
     #[serde(default)]
     pub agent_forwarding: bool,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 fn default_auth_type() -> String {
@@ -116,6 +120,8 @@ pub struct DrillDownRequest {
     pub display_name: Option<String>,
     #[serde(default)]
     pub agent_forwarding: bool,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 /// 预设链连接请求
@@ -125,6 +131,8 @@ pub struct ConnectPresetChainRequest {
     pub saved_connection_id: String,
     pub hops: Vec<HopInfo>,
     pub target: HopInfo,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 /// 跳板机信息
@@ -142,6 +150,8 @@ pub struct HopInfo {
     pub passphrase: Option<String>,
     #[serde(default)]
     pub agent_forwarding: bool,
+    #[serde(default)]
+    pub upstream_proxy: Option<UpstreamProxyConfig>,
 }
 
 /// 会话树摘要信息
@@ -226,11 +236,13 @@ fn build_connection(
     auth: AuthMethod,
     display_name: Option<String>,
     agent_forwarding: bool,
+    upstream_proxy: Option<UpstreamProxyConfig>,
 ) -> NodeConnection {
     let mut conn = NodeConnection::new(host, port, username);
     conn.auth = auth;
     conn.display_name = display_name;
     conn.agent_forwarding = agent_forwarding;
+    conn.upstream_proxy = upstream_proxy;
     conn
 }
 
@@ -288,6 +300,7 @@ pub async fn add_root_node(
         auth,
         request.display_name,
         request.agent_forwarding,
+        request.upstream_proxy,
     );
 
     let mut tree = state.tree.write().await;
@@ -321,6 +334,7 @@ pub async fn tree_drill_down(
         auth,
         request.display_name,
         request.agent_forwarding,
+        request.upstream_proxy,
     );
 
     let mut tree = state.tree.write().await;
@@ -363,7 +377,7 @@ pub async fn expand_manual_preset(
     );
 
     let mut hops = Vec::new();
-    for hop in &request.hops {
+    for (index, hop) in request.hops.iter().enumerate() {
         let auth = build_auth(
             &hop.auth_type,
             hop.password.clone(),
@@ -378,6 +392,14 @@ pub async fn expand_manual_preset(
             auth,
             None,
             hop.agent_forwarding,
+            if index == 0 {
+                request
+                    .upstream_proxy
+                    .clone()
+                    .or_else(|| hop.upstream_proxy.clone())
+            } else {
+                hop.upstream_proxy.clone()
+            },
         ));
     }
 
@@ -395,6 +417,14 @@ pub async fn expand_manual_preset(
         target_auth,
         None,
         request.target.agent_forwarding,
+        if request.hops.is_empty() {
+            request
+                .upstream_proxy
+                .clone()
+                .or_else(|| request.target.upstream_proxy.clone())
+        } else {
+            request.target.upstream_proxy.clone()
+        },
     );
 
     // 展开为树节点
@@ -815,6 +845,7 @@ mod tests {
             passphrase: None,
             display_name: Some("Example".to_string()),
             agent_forwarding: false,
+            upstream_proxy: None,
         };
 
         let auth = build_root_auth(&request).unwrap();
@@ -1042,7 +1073,7 @@ pub async fn preflight_tree_node(
     connection_registry: State<'_, Arc<SshConnectionRegistry>>,
     node_id: String,
 ) -> Result<HostKeyStatus, String> {
-    let (host, port, parent_node_id) = {
+    let (host, port, parent_node_id, upstream_proxy) = {
         let tree = state.tree.read().await;
         let node = tree
             .get_node(&node_id)
@@ -1052,6 +1083,7 @@ pub async fn preflight_tree_node(
             node.connection.host.clone(),
             node.connection.port,
             node.parent_id.clone(),
+            node.connection.upstream_proxy.clone(),
         )
     };
 
@@ -1073,7 +1105,7 @@ pub async fn preflight_tree_node(
             .await
             .map_err(|e| e.to_string())
     } else {
-        Ok(check_host_key(&host, port, 10).await)
+        Ok(check_host_key_with_proxy(&host, port, 10, upstream_proxy).await)
     }
 }
 
@@ -1167,6 +1199,7 @@ pub async fn connect_tree_node(
             agent_forwarding: node.connection.agent_forwarding,
             trust_host_key: request.trust_host_key,
             expected_host_key_fingerprint: request.expected_host_key_fingerprint.clone(),
+            upstream_proxy: node.connection.upstream_proxy.clone(),
         };
 
         (config, node.parent_id.clone())
@@ -1412,7 +1445,7 @@ pub async fn connect_manual_preset(
 
     // 1. 构建连接信息
     let mut hops = Vec::new();
-    for hop in &request.hops {
+    for (index, hop) in request.hops.iter().enumerate() {
         let auth = build_auth(
             &hop.auth_type,
             hop.password.clone(),
@@ -1427,6 +1460,14 @@ pub async fn connect_manual_preset(
             auth,
             None,
             hop.agent_forwarding,
+            if index == 0 {
+                request
+                    .upstream_proxy
+                    .clone()
+                    .or_else(|| hop.upstream_proxy.clone())
+            } else {
+                hop.upstream_proxy.clone()
+            },
         ));
     }
 
@@ -1444,6 +1485,14 @@ pub async fn connect_manual_preset(
         target_auth,
         None,
         request.target.agent_forwarding,
+        if request.hops.is_empty() {
+            request
+                .upstream_proxy
+                .clone()
+                .or_else(|| request.target.upstream_proxy.clone())
+        } else {
+            request.target.upstream_proxy.clone()
+        },
     );
 
     // 2. 展开为树节点
@@ -1502,6 +1551,7 @@ pub async fn connect_manual_preset(
                 agent_forwarding: node.connection.agent_forwarding,
                 trust_host_key: None,
                 expected_host_key_fingerprint: None,
+                upstream_proxy: node.connection.upstream_proxy.clone(),
             };
 
             // 获取父节点的 SSH 连接 ID（如果有）

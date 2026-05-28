@@ -8,6 +8,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('lucide-react', () => ({
+  Check: () => <span>check</span>,
   Eye: () => <span>eye</span>,
   EyeOff: () => <span>eye-off</span>,
   Loader2: () => <span>loading</span>,
