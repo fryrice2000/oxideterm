@@ -57,6 +57,14 @@ pub enum SavedAuth {
         /// Keychain entry ID for passphrase (if any)
         passphrase_keychain_id: Option<String>,
     },
+    /// OxideTerm-managed SSH private key stored in the managed secret backend
+    ManagedKey {
+        /// Managed key metadata ID
+        key_id: String,
+        /// Keychain entry ID for the managed key passphrase, if remembered
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        passphrase_keychain_id: Option<String>,
+    },
 }
 
 /// Connection options
@@ -153,6 +161,118 @@ pub struct SavedConnection {
 pub struct DeletedConnectionTombstone {
     pub id: String,
     pub deleted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagedSshKeyOrigin {
+    ImportedFile,
+    PastedText,
+    OxideImport,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManagedSshKey {
+    /// Stable metadata ID referenced by saved connections
+    pub id: String,
+    /// Managed secret ID containing the private key material
+    pub secret_id: String,
+    /// User-facing display name
+    pub name: String,
+    /// Public fingerprint used for display and future deduplication
+    pub fingerprint: String,
+    /// Public key text, never private key material
+    pub public_key: String,
+    /// Whether the managed private key is encrypted
+    pub requires_passphrase: bool,
+    /// How OxideTerm first took custody of this key
+    pub origin: ManagedSshKeyOrigin,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialParity {
+    None,
+    Odd,
+    Even,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialFlowControl {
+    None,
+    Software,
+    Hardware,
+}
+
+/// Saved launch parameters for a local serial terminal.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SerialProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub port_path: String,
+    pub baud_rate: u32,
+    pub data_bits: u8,
+    pub stop_bits: u8,
+    pub parity: SerialParity,
+    pub flow_control: SerialFlowControl,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub connect_on_open: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+impl SerialProfile {
+    pub fn new(name: impl Into<String>, port_path: impl Into<String>) -> Self {
+        let now = Utc::now();
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            group: None,
+            port_path: port_path.into(),
+            baud_rate: 115_200,
+            data_bits: 8,
+            stop_bits: 1,
+            parity: SerialParity::None,
+            flow_control: SerialFlowControl::None,
+            connect_on_open: false,
+            created_at: now,
+            updated_at: now,
+            last_used_at: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("Serial profile id is required".to_string());
+        }
+        if self.name.trim().is_empty() {
+            return Err("Serial profile name is required".to_string());
+        }
+        if self.port_path.trim().is_empty() {
+            return Err("Serial port path is required".to_string());
+        }
+        if self.baud_rate == 0 {
+            return Err("Serial baud rate must be greater than zero".to_string());
+        }
+        if !(5..=8).contains(&self.data_bits) {
+            return Err("Serial data bits must be between 5 and 8".to_string());
+        }
+        if !matches!(self.stop_bits, 1 | 2) {
+            return Err("Serial stop bits must be 1 or 2".to_string());
+        }
+        Ok(())
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn default_port() -> u16 {
@@ -259,6 +379,14 @@ pub struct ConfigFile {
     /// Saved-connection tombstones retained for multi-device delete propagation
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connection_tombstones: Vec<DeletedConnectionTombstone>,
+
+    /// Metadata for OxideTerm-managed SSH keys. Private key material lives in keychain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub managed_ssh_keys: Vec<ManagedSshKey>,
+
+    /// Saved serial terminal profiles. Kept separate from SSH saved connections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub serial_profiles: Vec<SerialProfile>,
 }
 
 impl Default for ConfigFile {
@@ -269,6 +397,8 @@ impl Default for ConfigFile {
             groups: Vec::new(),
             recent: Vec::new(),
             connection_tombstones: Vec::new(),
+            managed_ssh_keys: Vec::new(),
+            serial_profiles: Vec::new(),
         }
     }
 }
@@ -516,6 +646,138 @@ mod tests {
         let value = serde_json::to_value(&conn).unwrap();
 
         assert_eq!(value["options"]["post_connect_command"], "cd /srv/app");
+    }
+
+    #[test]
+    fn test_config_file_deserializes_missing_managed_keys_as_empty() {
+        let value = json!({
+            "version": CONFIG_VERSION,
+            "connections": [],
+            "groups": [],
+            "recent": []
+        });
+
+        let config: ConfigFile = serde_json::from_value(value).unwrap();
+
+        assert!(config.managed_ssh_keys.is_empty());
+    }
+
+    #[test]
+    fn test_config_file_deserializes_missing_serial_profiles_as_empty() {
+        let value = json!({
+            "version": CONFIG_VERSION,
+            "connections": [],
+            "groups": [],
+            "recent": []
+        });
+
+        let config: ConfigFile = serde_json::from_value(value).unwrap();
+
+        assert!(config.serial_profiles.is_empty());
+        assert!(config.connections.is_empty());
+    }
+
+    #[test]
+    fn test_serial_profile_round_trips_without_ssh_fields() {
+        let now = Utc::now();
+        let profile = SerialProfile {
+            id: "serial-1".to_string(),
+            name: "Lab console".to_string(),
+            group: Some("Lab".to_string()),
+            port_path: "/dev/cu.usbserial-1".to_string(),
+            baud_rate: 115_200,
+            data_bits: 8,
+            stop_bits: 1,
+            parity: SerialParity::None,
+            flow_control: SerialFlowControl::Hardware,
+            connect_on_open: true,
+            created_at: now,
+            updated_at: now,
+            last_used_at: None,
+        };
+        let config = ConfigFile {
+            serial_profiles: vec![profile.clone()],
+            ..ConfigFile::default()
+        };
+
+        let value = serde_json::to_value(&config).unwrap();
+
+        assert_eq!(value["serial_profiles"][0]["id"], "serial-1");
+        assert_eq!(value["serial_profiles"][0]["flow_control"], "hardware");
+        assert!(value["serial_profiles"][0].get("host").is_none());
+        assert!(value["serial_profiles"][0].get("username").is_none());
+        assert!(value["serial_profiles"][0].get("auth").is_none());
+
+        let round_trip: ConfigFile = serde_json::from_value(value).unwrap();
+        assert_eq!(round_trip.serial_profiles, vec![profile]);
+        assert!(round_trip.connections.is_empty());
+    }
+
+    #[test]
+    fn test_serial_profile_validation_rejects_invalid_parameters() {
+        let mut profile = SerialProfile::new("Lab console", "/dev/cu.usbserial-1");
+        assert!(profile.validate().is_ok());
+
+        profile.data_bits = 9;
+        assert!(profile.validate().is_err());
+
+        profile.data_bits = 8;
+        profile.stop_bits = 3;
+        assert!(profile.validate().is_err());
+
+        profile.stop_bits = 1;
+        profile.baud_rate = 0;
+        assert!(profile.validate().is_err());
+
+        profile.baud_rate = 115_200;
+        profile.port_path.clear();
+        assert!(profile.validate().is_err());
+    }
+
+    #[test]
+    fn test_managed_ssh_key_metadata_round_trips_without_private_key() {
+        let now = Utc::now();
+        let config = ConfigFile {
+            managed_ssh_keys: vec![ManagedSshKey {
+                id: "managed-key-1".to_string(),
+                secret_id: "managed-key-secret-1".to_string(),
+                name: "Production deploy key".to_string(),
+                fingerprint: "SHA256:test".to_string(),
+                public_key: "ssh-ed25519 AAAATEST".to_string(),
+                requires_passphrase: true,
+                origin: ManagedSshKeyOrigin::ImportedFile,
+                created_at: now,
+                updated_at: now,
+            }],
+            ..ConfigFile::default()
+        };
+
+        let value = serde_json::to_value(&config).unwrap();
+
+        assert_eq!(value["managed_ssh_keys"][0]["id"], "managed-key-1");
+        assert_eq!(value["managed_ssh_keys"][0]["origin"], "imported_file");
+        assert!(value.to_string().contains("ssh-ed25519 AAAATEST"));
+        assert!(!value.to_string().contains("PRIVATE KEY"));
+
+        let round_trip: ConfigFile = serde_json::from_value(value).unwrap();
+        assert_eq!(round_trip.managed_ssh_keys, config.managed_ssh_keys);
+    }
+
+    #[test]
+    fn test_managed_key_auth_deserializes_without_passphrase_reference() {
+        let auth: SavedAuth = serde_json::from_value(json!({
+            "type": "managed_key",
+            "key_id": "managed-key-1"
+        }))
+        .unwrap();
+
+        assert_eq!(
+            auth,
+            SavedAuth::ManagedKey {
+                key_id: "managed-key-1".to_string(),
+                passphrase_keychain_id: None,
+            }
+        );
     }
 
     #[test]
@@ -786,12 +1048,17 @@ mod tests {
             has_passphrase: true,
             passphrase_keychain_id: Some("kc-pass".to_string()),
         };
+        let managed_key = SavedAuth::ManagedKey {
+            key_id: "managed-key-1".to_string(),
+            passphrase_keychain_id: Some("kc-managed-pass".to_string()),
+        };
 
         // Test equality
         assert_eq!(password.clone(), password);
         assert_ne!(password, key);
         assert_ne!(key, agent);
         assert_ne!(agent, cert);
+        assert_ne!(cert, managed_key);
     }
 
     #[test]

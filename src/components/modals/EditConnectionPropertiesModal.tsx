@@ -32,6 +32,9 @@ import {
 import { open } from '@tauri-apps/plugin-dialog';
 import { api } from '../../lib/api';
 import type { ConnectionInfo, SaveConnectionRequest } from '../../types';
+import { ManagedSshKeySelector } from './ManagedSshKeySelector';
+
+type EditableAuthType = 'password' | 'key' | 'managed_key' | 'agent' | 'certificate';
 
 export type DuplicateConnectionDraft = {
   connection: ConnectionInfo;
@@ -61,9 +64,10 @@ export const EditConnectionPropertiesModal = ({
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [username, setUsername] = useState('');
-  const [authType, setAuthType] = useState<'password' | 'key' | 'agent' | 'certificate'>('password');
+  const [authType, setAuthType] = useState<EditableAuthType>('password');
   const [keyPath, setKeyPath] = useState('');
   const [certPath, setCertPath] = useState('');
+  const [managedKeyId, setManagedKeyId] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [password, setPassword] = useState('');
   const [passwordLoaded, setPasswordLoaded] = useState(false);
@@ -97,6 +101,7 @@ export const EditConnectionPropertiesModal = ({
       setAuthType(activeConnection.auth_type || 'password');
       setKeyPath(activeConnection.key_path || '');
       setCertPath(activeConnection.cert_path || '');
+      setManagedKeyId(activeConnection.managed_key_id || '');
       setPassphrase('');
       setPassword('');
       setPasswordLoaded(false);
@@ -176,7 +181,13 @@ export const EditConnectionPropertiesModal = ({
   };
 
   const handleAuthTypeChange = (value: string) => {
-    if (value === 'password' || value === 'key' || value === 'agent' || value === 'certificate') {
+    if (
+      value === 'password'
+      || value === 'key'
+      || value === 'managed_key'
+      || value === 'agent'
+      || value === 'certificate'
+    ) {
       setAuthType(value);
     }
   };
@@ -186,6 +197,7 @@ export const EditConnectionPropertiesModal = ({
     if (!conn || !host || !username) return;
     const draftRequest = duplicateDraftRef.current?.saveRequest;
     const usesKeyMaterial = authType === 'key' || authType === 'certificate';
+    const usesPassphrase = usesKeyMaterial || authType === 'managed_key';
     setSaving(true);
     setError('');
     try {
@@ -203,7 +215,8 @@ export const EditConnectionPropertiesModal = ({
           : undefined,
         key_path: usesKeyMaterial ? keyPath : undefined,
         cert_path: authType === 'certificate' ? certPath : undefined,
-        passphrase: usesKeyMaterial ? (passphrase || draftRequest?.passphrase) : undefined,
+        managed_key_id: authType === 'managed_key' ? managedKeyId : undefined,
+        passphrase: usesPassphrase ? (passphrase || draftRequest?.passphrase) : undefined,
         color: color || undefined,
         tags: conn.tags,
         agent_forwarding: conn.agent_forwarding ?? draftRequest?.agent_forwarding,
@@ -291,9 +304,10 @@ export const EditConnectionPropertiesModal = ({
           <div className="grid gap-2">
             <Label>{t('sessionManager.edit_properties.auth_type')}</Label>
             <Tabs value={authType} onValueChange={handleAuthTypeChange} className="w-full">
-              <TabsList className="grid w-full grid-cols-4">
+              <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="password">{t('sessionManager.edit_properties.auth_password')}</TabsTrigger>
                 <TabsTrigger value="key">{t('sessionManager.edit_properties.auth_key')}</TabsTrigger>
+                <TabsTrigger value="managed_key">{t('modals.new_connection.auth_managed_key')}</TabsTrigger>
                 <TabsTrigger value="certificate">{t('modals.new_connection.auth_certificate')}</TabsTrigger>
                 <TabsTrigger value="agent">{t('sessionManager.edit_properties.auth_agent')}</TabsTrigger>
               </TabsList>
@@ -361,6 +375,15 @@ export const EditConnectionPropertiesModal = ({
                     />
                   </div>
                 </div>
+              </TabsContent>
+
+              <TabsContent value="managed_key">
+                <ManagedSshKeySelector
+                  selectedId={managedKeyId}
+                  onSelectedIdChange={setManagedKeyId}
+                  passphrase={passphrase}
+                  onPassphraseChange={setPassphrase}
+                />
               </TabsContent>
 
               <TabsContent value="certificate">
@@ -514,7 +537,7 @@ export const EditConnectionPropertiesModal = ({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('sessionManager.edit_properties.cancel')}
           </Button>
-          <Button onClick={handleSave} disabled={saving || !host || !username}>
+          <Button onClick={handleSave} disabled={saving || !host || !username || (authType === 'managed_key' && !managedKeyId)}>
             {saving
               ? t(isDuplicateMode ? 'sessionManager.edit_properties.creating' : 'sessionManager.edit_properties.saving')
               : t(isDuplicateMode ? 'sessionManager.edit_properties.create' : 'sessionManager.edit_properties.save')}

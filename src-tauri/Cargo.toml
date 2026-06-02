@@ -1,6 +1,6 @@
 [package]
 name = "oxideterm"
-version = "1.4.8"
+version = "1.5.2"
 description = "A modern SSH terminal client built with Rust and Tauri"
 authors = ["OxideTerm Team"]
 license = "GPL-3.0-only"
@@ -65,6 +65,7 @@ async-trait = "0.1"
 
 # Local Terminal (PTY) - optional, gated behind 'local-terminal' feature
 portable-pty = { version = "0.8", optional = true }
+serialport = "4"
 
 # Session Management
 dashmap = "6"

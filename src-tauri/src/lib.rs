@@ -26,6 +26,7 @@ pub mod oxide_file;
 pub mod path_utils;
 pub mod rag;
 pub mod router;
+pub mod serial;
 pub mod session;
 pub mod sftp;
 pub mod ssh;
@@ -91,6 +92,7 @@ use commands::HealthRegistry;
 use commands::config::ConfigState;
 use commands::plugin_server::PluginFileServer;
 use commands::session_tree::SessionTreeState;
+use serial::SerialSessionRegistry;
 use session::{AutoReconnectService, SessionRegistry};
 use sftp::session::SftpRegistry;
 use sftp::{LazyProgressStore, ProgressStore, TransferManager};
@@ -412,6 +414,7 @@ pub fn run() {
         .manage(session_tree_state)
         .manage(node_router)
         .manage(node_event_emitter.clone())
+        .manage(Arc::new(SerialSessionRegistry::new()))
         .manage(Arc::new(PluginFileServer::new()))
         .manage(update_manager::UpdateManagerState::default())
         .manage(Arc::new(commands::McpProcessRegistry::new()))
@@ -543,6 +546,10 @@ pub fn run() {
         commands::revoke_asset_file,
         commands::get_audio_metadata,
         commands::local_exec_command,
+        commands::serial_list_ports,
+        commands::serial_open_session,
+        commands::serial_write_session,
+        commands::serial_close_session,
         // Session commands (v2 with registry)
         commands::disconnect_v2,
         commands::list_sessions_v2,
@@ -555,6 +562,10 @@ pub fn run() {
         commands::restore_sessions,
         commands::list_persisted_sessions,
         commands::delete_persisted_session,
+        commands::serial_list_ports,
+        commands::serial_open_session,
+        commands::serial_write_session,
+        commands::serial_close_session,
         // SSH connection pool commands (new architecture)
         commands::establish_connection,
         commands::test_connection,
@@ -646,6 +657,7 @@ pub fn run() {
         commands::destroy_node_sessions,
         // Config commands
         commands::config::get_connections,
+        commands::config::get_serial_profiles,
         commands::config::export_saved_connections_snapshot,
         commands::config::get_local_sync_metadata,
         commands::config::get_recent_connections,
@@ -653,17 +665,28 @@ pub fn run() {
         commands::config::search_connections,
         commands::config::get_groups,
         commands::config::save_connection,
+        commands::config::save_serial_profile,
         commands::config::move_connections_to_group,
         commands::config::delete_connection,
+        commands::config::delete_serial_profile,
         commands::config::delete_connections,
         commands::config::apply_saved_connections_snapshot,
         commands::config::mark_connection_used,
+        commands::config::mark_serial_profile_used,
         commands::config::get_connection_password,
+        commands::config::create_managed_ssh_key_from_text,
+        commands::config::create_managed_ssh_key_from_file,
+        commands::config::list_managed_ssh_keys,
+        commands::config::rename_managed_ssh_key,
+        commands::config::get_managed_ssh_key_usage,
+        commands::config::delete_managed_ssh_key,
         commands::config::get_saved_connection_for_connect,
         commands::config::list_ssh_config_hosts,
         commands::config::resolve_ssh_config_alias,
         commands::config::import_ssh_host,
         commands::config::import_ssh_hosts,
+        commands::config::preview_connection_import,
+        commands::config::apply_connection_import,
         commands::get_portable_info,
         commands::get_portable_status,
         commands::get_portable_migration_summary,
@@ -1048,6 +1071,7 @@ pub fn run() {
         commands::destroy_node_sessions,
         // Config commands
         commands::config::get_connections,
+        commands::config::get_serial_profiles,
         commands::config::export_saved_connections_snapshot,
         commands::config::get_local_sync_metadata,
         commands::config::get_recent_connections,
@@ -1055,17 +1079,28 @@ pub fn run() {
         commands::config::search_connections,
         commands::config::get_groups,
         commands::config::save_connection,
+        commands::config::save_serial_profile,
         commands::config::move_connections_to_group,
         commands::config::delete_connection,
+        commands::config::delete_serial_profile,
         commands::config::delete_connections,
         commands::config::apply_saved_connections_snapshot,
         commands::config::mark_connection_used,
+        commands::config::mark_serial_profile_used,
         commands::config::get_connection_password,
+        commands::config::create_managed_ssh_key_from_text,
+        commands::config::create_managed_ssh_key_from_file,
+        commands::config::list_managed_ssh_keys,
+        commands::config::rename_managed_ssh_key,
+        commands::config::get_managed_ssh_key_usage,
+        commands::config::delete_managed_ssh_key,
         commands::config::get_saved_connection_for_connect,
         commands::config::list_ssh_config_hosts,
         commands::config::resolve_ssh_config_alias,
         commands::config::import_ssh_host,
         commands::config::import_ssh_hosts,
+        commands::config::preview_connection_import,
+        commands::config::apply_connection_import,
         commands::get_portable_info,
         commands::get_portable_status,
         commands::get_portable_migration_summary,
@@ -1429,6 +1464,16 @@ pub fn run() {
                         tracing::info!("Disconnecting all pooled SSH connections...");
                         tauri::async_runtime::block_on(async {
                             conn_registry.disconnect_all().await;
+                        });
+                    }
+
+                    // Clean up serial sessions before the process exits so device handles are released.
+                    if let Some(serial_registry) =
+                        app_handle.try_state::<Arc<SerialSessionRegistry>>()
+                    {
+                        tracing::info!("Closing all serial sessions...");
+                        tauri::async_runtime::block_on(async {
+                            serial_registry.close_all().await;
                         });
                     }
 

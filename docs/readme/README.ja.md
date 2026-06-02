@@ -5,22 +5,17 @@
 <h1 align="center">⚡ OxideTerm</h1>
 
 <p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
+  <strong>ターミナルで暮らす人のための local-first SSH ワークスペース。</strong>
   <br>
-  <em>Electron、テレメトリ、サブスクなしの local-first SSH ワークスペースがほしいなら、OxideTerm に Star を付けて、より多くの SSH ユーザーに見つけてもらえるよう応援してください。</em>
-</p>
-
-
-<p align="center">
-  <strong>local-first な SSH ワークスペース：1 つのリモートノードを中心に shell、SFTP、ポートフォワーディング、trzsz、軽量編集、BYOK AI を扱えます。</strong>
+  リモートマシンに一度接続すれば、その shell、ファイル、ポート、転送、軽量エディター、BYOK AI を 1 か所で扱えます。
+  <br>
+  ネイティブ Tauri アプリ · 純粋な Rust SSH · コア SSH ワークフローにアカウント不要
   <br>
   <strong>Electron ゼロ。OpenSSL ゼロ。テレメトリゼロ。サブスクゼロ。BYOK-first。純粋な Rust SSH。</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.8-blue" alt="バージョン">
+  <img src="https://img.shields.io/badge/version-1.5.2-blue" alt="バージョン">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="プラットフォーム">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="ライセンス">
   <img src="https://img.shields.io/badge/rust-1.85+-orange" alt="Rust">
@@ -47,11 +42,21 @@
 
 <div align="center">
 
-https://github.com/user-attachments/assets/4ba033aa-94b5-4ed4-980c-5c3f9f21db7e
+<a href="../../docs/media/ai-terminal-demo.mp4">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideTerm AI opening a terminal demo" width="920">
+</a>
 
-*🤖 OxideSens AI — ライブターミナルとワークスペースツールを 1 つのアシスタントから操作。*
+*OxideSens がユーザーの依頼に従い、OxideTerm 内でターミナルを開く様子です。*
 
 </div>
+
+---
+
+## できること
+
+- SSH ターミナル、SFTP、ポートフォワーディング、帯域内転送、ローカル shell を並べて管理
+- Grace Period 再接続で、ネットワークが揺れても作業を続行
+- 自分の AI プロバイダーでライブセッションを確認し、承認済みのワークスペース操作を実行
 
 ---
 
@@ -59,22 +64,18 @@ https://github.com/user-attachments/assets/4ba033aa-94b5-4ed4-980c-5c3f9f21db7e
 
 | 課題 | OxideTerm の回答 |
 |---|---|
-| SSH ワークスペースであり、単なる shell ではない | **リモートノードのワークスペース**：ターミナル、SFTP、ポートフォワーディング、trzsz、軽量 IDE、監視、AI コンテキストを同じノード配下にまとめます |
-| ローカル shell も必要 | **統合ローカル shell**：zsh/bash/fish/pwsh/WSL2 を SSH セッションと並べて扱えるため、ローカル作業とリモート作業を同じ UI で進められます |
-| 再接続するとすべて失われる | **Grace Period 再接続**：切断前に旧接続を 30 秒間プローブ — vim/htop/yazi がそのまま生き残る |
-| 重いリモート IDE を入れたくない | **内蔵の軽量編集**：CodeMirror 6 over SFTP。より高速なファイル操作が必要なときだけ Linux 用の任意エージェント（約 1 MB）を使えます |
-| SSH 接続の再利用ができない | **多重化**：ターミナル、SFTP、フォワード、IDE が参照カウント方式のプールで 1 本の SSH 接続を共有 |
-| SSH ライブラリが OpenSSL に依存 | **russh 0.59**：`ring` でコンパイルされた純粋な Rust SSH — C 依存ゼロ |
-| Electron は使いたくない | **Tauri 2.0**：ネイティブ Rust バックエンド、25〜40 MB のバイナリ |
-| テレメトリやアプリのサブスクは不要 | **トラッキングなし、コア SSH ワークフローはアプリ課金なし**：SSH/SFTP/ポートフォワーディング/ローカル shell にアカウントやサブスクは不要です。データはデフォルトで手元に残り、クラウド同期は[公式プラグイン](#公式プラグイン)で必要なときだけ有効化します |
-| プラットフォームアカウントなしで AI を使いたい | **BYOK-first OxideSens**：OpenAI/Ollama/DeepSeek/互換 API の自分のキーを使います。OxideTerm は AI クレジットやクラウドプランを販売しません |
-| 認証情報が平文設定ファイルに保存 | **保存時暗号化**：パスワードと API キーは OS キーチェーンに保持され、保存済み接続のメタデータはローカルで暗号化保管されます；`.oxide` ファイルは ChaCha20-Poly1305 + Argon2id で暗号化 |
+| 1 つのリモートノード、多数のツール | ターミナル、SFTP、ポートフォワーディング、trzsz、軽量 IDE、監視、AI コンテキストが同じ SSH ワークスペースに結び付きます |
+| Local-first な SSH ワークフロー | SSH、SFTP、フォワーディング、ローカル shell、設定管理はサインアップ不要。クラウド同期は[公式プラグイン](#公式プラグイン)で必要なときだけ有効化できます |
+| プラットフォームクレジットではなく BYOK AI | OxideSens は OpenAI/Ollama/DeepSeek/OpenAI 互換エンドポイントを使い、MCP と RAG に対応します |
+| 再接続の安定性 | Grace Period が旧接続を 30 秒プローブしてから置き換えるため、短いネットワーク断でも vim/htop/yazi が生き残れます |
+| 純粋な Rust のネイティブアプリ | Tauri 2.0 ネイティブアプリ、`ring` でコンパイルされた russh 0.59、Electron なし、OpenSSL/libssh2 なし |
+| 認証情報の安全性 | パスワードと API キーは OS キーチェーンに保存され、接続メタデータはローカルで保護され、`.oxide` は ChaCha20-Poly1305 + Argon2id で暗号化されます |
 
 ## 何であり / 何ではないか
 
-OxideTerm は **local-first な SSH ワークスペース**です。リモートノードを一度開けば、shell、ファイル、ポート、帯域内転送、軽量編集、AI コンテキストを同じ場所で扱えます。
+OxideTerm は **local-first な SSH ワークフロー**に集中しています。ターミナル、ファイル、ポート、転送、軽量編集、AI コンテキストを、自分のマシンとリモートノード中心に扱いたいユーザー向けです。
 
-OxideTerm はクラウド AI プラットフォーム、ホスト型 Agent サービス、あらゆるリモートプロトコルの道具箱、またはターミナル描画ベンチマークを主目的にしたプロジェクトではありません。多くの現代的なターミナルはローカル shell、AI パネル、クラウド Agent プラットフォームを中心に進化していますが、OxideTerm は local-first な SSH ワークスペースに集中しています。
+ホスト型クラウド Agent プラットフォームや、ターミナル描画ベンチマークだけを目的にしたプロジェクトではありません。方向性はより狭く、OxideTerm アカウントなしでリモート作業を 1 つのローカルワークスペースのように扱うことです。
 
 ---
 
@@ -103,7 +104,7 @@ OxideTerm はクラウド AI プラットフォーム、ホスト型 Agent サ�
 
 | カテゴリ | 機能 |
 |---|---|
-| **ターミナル** | ローカル PTY（zsh/bash/fish/pwsh/WSL2）、SSH リモート、分割ペイン、ブロードキャスト入力、セッション録画・再生（asciicast v2）、WebGL レンダリング、30 以上のテーマ + カスタムエディター、コマンドパレット（`⌘K`）、Zen モード、**trzsz** 帯域内ファイル転送 |
+| **ターミナル** | ローカル PTY（zsh/bash/fish/pwsh/WSL2）、SSH リモート、ローカルシリアル端末、分割ペイン、ブロードキャスト入力、セッション録画・再生（asciicast v2）、WebGL レンダリング、30 以上のテーマ + カスタムエディター、コマンドパレット（`⌘K`）、Zen モード、**trzsz** 帯域内ファイル転送 |
 | **SSH と認証** | 接続プーリングと多重化、ProxyJump（無制限ホップ）＋トポロジーグラフ、Grace Period 付き自動再接続、Agent 転送。認証：パスワード、SSH キー（RSA/Ed25519/ECDSA）、SSH Agent、証明書、keyboard-interactive 2FA、Known Hosts TOFU |
 | **SFTP** | デュアルペインブラウザー、ドラッグ＆ドロップ、スマートプレビュー（画像/動画/音声/コード/PDF/Hex/フォント）、進捗・ETA 付き転送キュー、ブックマーク、アーカイブ展開 |
 | **IDE モード** | CodeMirror 6、30 以上の言語、ファイルツリー + Git ステータス、マルチタブ、競合解決、統合ターミナル。Linux 向けオプションのリモートエージェント（9 種の追加アーキテクチャ） |
@@ -117,6 +118,12 @@ OxideTerm はクラウド AI プラットフォーム、ホスト型 Agent サ�
 ---
 
 ## 技術的な詳細
+
+OxideTerm の表面は local-first に保ちつつ、内部は SSH 多用ワークフロー向けに作っています。実装の詳細は、エンジニアリング面を読みたい人のために下に残しています。
+
+<details>
+<summary><strong>アーキテクチャ、SSH 内部、再接続、AI、フォワーディング、プラグインなど</strong></summary>
+<br>
 
 ### アーキテクチャ — デュアルプレーン通信
 
@@ -280,7 +287,9 @@ SFTP 接続不要で、SSH ターミナルセッションを通じて直接フ�
 - **CLI コンパニオン**（`oxt`）：約 1 MB のバイナリ、JSON-RPC 2.0 over Unix Socket / Named Pipe、status/health/list/forward/config/connect/focus/attach/SFTP/import/AI をヒューマンまたは `--json` 出力
 - **WSL Graphics** ⚠️ 実験的：内蔵 VNC ビューア — 9 つのデスクトップ環境 + 単一アプリモード、WSLg 検出、Xtigervnc + noVNC
 
-#### 公式プラグイン
+</details>
+
+### 公式プラグイン
 
 | プラグイン | 説明 | リポジトリ |
 |---|---|---|

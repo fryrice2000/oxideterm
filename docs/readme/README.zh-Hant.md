@@ -5,22 +5,17 @@
 <h1 align="center">⚡ OxideTerm</h1>
 
 <p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
+  <strong>面向長期使用終端使用者的本地優先 SSH 工作區。</strong>
   <br>
-  <em>如果你想要一個沒有 Electron、遙測或訂閱的本地優先 SSH 工作區，請給 OxideTerm 點個 Star，讓更多 SSH 使用者找到它。</em>
-</p>
-
-
-<p align="center">
-  <strong>本地優先的 SSH 工作區：圍繞一個遠端節點使用 Shell、SFTP、連接埠轉發、trzsz、輕量編輯和 BYOK AI。</strong>
+  連接一次遠端機器，就能在一個地方處理它的 Shell、檔案、連接埠、傳輸、輕量編輯器和 BYOK AI。
+  <br>
+  原生 Tauri 應用 · 純 Rust SSH · 核心 SSH 工作流無需帳號
   <br>
   <strong>零 Electron。零 OpenSSL。零遙測。零訂閱。BYOK 優先。純 Rust SSH。</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.8-blue" alt="版本">
+  <img src="https://img.shields.io/badge/version-1.5.2-blue" alt="版本">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="平台">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="授權條款">
   <img src="https://img.shields.io/badge/rust-1.85+-orange" alt="Rust">
@@ -47,11 +42,21 @@
 
 <div align="center">
 
-https://github.com/user-attachments/assets/4ba033aa-94b5-4ed4-980c-5c3f9f21db7e
+<a href="../../docs/media/ai-terminal-demo.mp4">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideTerm AI opening a terminal demo" width="920">
+</a>
 
-*🤖 OxideSens AI —— 從一個助手控制即時終端與工作區工具。*
+*觀看 OxideSens 依照使用者請求，在 OxideTerm 中開啟一個終端。*
 
 </div>
+
+---
+
+## 你可以做什麼
+
+- 並排管理 SSH 終端、SFTP、連接埠轉發、終端內傳輸和本地 Shell
+- 透過寬限期重連，在網路抖動後繼續工作
+- 使用你自己的 AI 提供商檢查即時工作階段，並執行已核准的工作區操作
 
 ---
 
@@ -59,22 +64,18 @@ https://github.com/user-attachments/assets/4ba033aa-94b5-4ed4-980c-5c3f9f21db7e
 
 | 如果你在意... | OxideTerm 提供... |
 |---|---|
-| SSH 工作區，而不只是 Shell | **遠端節點工作區**：一個節點下聚合終端、SFTP、連接埠轉發、trzsz、輕量 IDE、監控和 AI 上下文 |
-| 本機 Shell 也在同一套工作流裡 | **混合引擎**：本機 PTY（zsh/bash/fish/pwsh/WSL2）與遠端 SSH 同窗共存，本機和遠端工作不再割裂 |
-| SSH 工作流不需要雲端帳號 | **本地優先核心**：SSH、SFTP、連接埠轉發、本機 Shell 和設定管理都無需註冊 |
-| BYOK AI，而不是平台點數 | **OxideSens**：使用你自己的 OpenAI/Ollama/DeepSeek/OpenAI-compatible 端點，並支援 MCP 與 RAG |
-| 不想要 Electron 執行階段 | **Tauri 2.0**：原生 Rust 後端，25–40 MB 二進位檔 |
-| 不想背 OpenSSL 包袱 | **russh 0.59**：基於 `ring` 編譯的純 Rust SSH——零 OpenSSL/libssh2 依賴 |
-| 不想要遙測或應用訂閱 | **零追蹤，核心 SSH 工作流零應用訂閱**：SSH/SFTP/連接埠轉發/本機 Shell 不需要帳號或訂閱；資料預設留在你的裝置上；雲端同步透過[官方外掛](#官方外掛)按需啟用 |
-| 連線穩定性 | **寬限期重連**：斷開前探測舊連線 30 秒——網路抖動時 vim/htop/yazi 仍有機會存活 |
-| 不想為了遠端檔案就開 VS Code Remote | **內建 SFTP + 輕量 IDE**：在同一個 SSH 工作區內瀏覽、預覽、傳輸和編輯遠端檔案 |
-| 憑證安全 | **靜態加密**：密碼和 API 金鑰保存在 OS 鑰匙圈中，已儲存連線的中繼資料會在本機密封儲存，`.oxide` 檔案使用 ChaCha20-Poly1305 + Argon2id 加密 |
+| 一個遠端節點，多種工具 | 終端、SFTP、連接埠轉發、trzsz、輕量 IDE、監控和 AI 上下文都掛在同一個 SSH 工作區上 |
+| 本地優先 SSH 工作流 | SSH、SFTP、連接埠轉發、本地 Shell 和設定管理都無需註冊；雲同步透過[官方外掛](#官方外掛)按需啟用 |
+| BYOK AI，而不是平台點數 | OxideSens 使用你自己的 OpenAI/Ollama/DeepSeek/OpenAI-compatible 端點，並支援 MCP 與 RAG |
+| 重連穩定性 | 寬限期會先探測舊連線 30 秒再替換它，短暫網路中斷時 vim/htop/yazi 仍有機會存活 |
+| 純 Rust 原生應用 | Tauri 2.0 原生應用，russh 0.59 基於 `ring` 編譯，無 Electron，無 OpenSSL/libssh2 依賴 |
+| 憑證安全 | 密碼和 API 金鑰保存在 OS 金鑰鏈中，已儲存連線的中繼資料在本地密封儲存，`.oxide` 檔案使用 ChaCha20-Poly1305 + Argon2id 加密 |
 
 ## 它是什麼 / 不是什麼
 
-OxideTerm 是一個**本地優先的 SSH 工作區**：開啟一次遠端節點，就在同一處操作 Shell、檔案、連接埠、終端內傳輸、輕量編輯和 AI 上下文。
+OxideTerm 專注於**本地優先的 SSH 工作流**。它面向希望終端、檔案、連接埠、傳輸、輕量編輯和 AI 上下文圍繞自己的機器與遠端節點展開的使用者。
 
-OxideTerm **不是**雲端 AI 平台、託管 Agent 服務、遠端協定工具箱，也不以終端渲染效能跑分為主要賣點。許多現代終端正在圍繞本機 Shell、AI 面板或雲端 Agent 平台演進；OxideTerm 則專注於本地優先的 SSH 工作區。
+它不是託管雲端 Agent 平台，也不是只追求終端渲染跑分的專案。產品方向更窄：讓遠端工作像一個本地工作區，同時不要求 OxideTerm 帳號。
 
 ---
 
@@ -103,7 +104,7 @@ OxideTerm **不是**雲端 AI 平台、託管 Agent 服務、遠端協定工具�
 
 | 分類 | 功能 |
 |---|---|
-| **終端** | 本機 PTY（zsh/bash/fish/pwsh/WSL2）、SSH 遠端、分割窗格、廣播輸入、工作階段錄製/回放（asciicast v2）、WebGL 算繪、30+ 主題 + 自訂編輯器、命令面板（`⌘K`）、禪模式, **trzsz** 帶內檔案傳輸 |
+| **終端** | 本機 PTY（zsh/bash/fish/pwsh/WSL2）、SSH 遠端、本機序列埠終端、分割窗格、廣播輸入、工作階段錄製/回放（asciicast v2）、WebGL 算繪、30+ 主題 + 自訂編輯器、命令面板（`⌘K`）、禪模式、**trzsz** 帶內檔案傳輸 |
 | **SSH 與驗證** | 連線池與多工複用、ProxyJump（無限跳數）拓撲圖、寬限期自動重連、Agent 轉發。驗證方式：密碼、SSH 金鑰（RSA/Ed25519/ECDSA）、SSH Agent、憑證、keyboard-interactive 2FA、Known Hosts TOFU |
 | **SFTP** | 雙窗格瀏覽器、拖放操作、智慧預覽（圖片/影片/音訊/程式碼/PDF/十六進位/字型）、帶進度和預估時間的傳輸佇列、書籤、壓縮檔解壓 |
 | **IDE 模式** | CodeMirror 6 支援 30+ 語言、檔案樹 + Git 狀態、多分頁、衝突解決、整合終端。可選 Linux 遠端 Agent（9 種額外架構） |
@@ -117,6 +118,12 @@ OxideTerm **不是**雲端 AI 平台、託管 Agent 服務、遠端協定工具�
 ---
 
 ## 技術內幕
+
+OxideTerm 的產品表面保持本地優先，但內部面向重度 SSH 工作流構建。完整實作細節保留在下面，方便需要工程細節的讀者展開查看。
+
+<details>
+<summary><strong>架構、SSH 內部、重連、AI、轉發、插件與更多細節</strong></summary>
+<br>
 
 ### 架構——雙平面通訊
 
@@ -280,7 +287,9 @@ impl Signer for AgentSigner { /* challenge-response via Agent IPC */ }
 - **CLI 伴隨工具**（`oxt`）：~1 MB 二進位檔，JSON-RPC 2.0 基於 Unix Socket / Named Pipe，status/health/list/forward/config/connect/focus/attach/SFTP/import/AI 支援人類可讀或 `--json` 輸出
 - **WSL Graphics** ⚠️ 實驗性：內建 VNC 檢視器——9 種桌面環境 + 單應用模式，WSLg 偵測，Xtigervnc + noVNC
 
-#### 官方外掛
+</details>
+
+### 官方外掛
 
 | 外掛 | 說明 | 倉庫 |
 |---|---|---|

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useAppStore } from '../../store/appStore';
+import { useLocalTerminalStore } from '../../store/localTerminalStore';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -30,7 +31,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '../ui/select';
-import { ProxyHopConfig, UpstreamProxyConfig } from '../../types';
+import { ProxyHopConfig, UpstreamProxyConfig, type SerialPortInfo } from '../../types';
 import { api } from '../../lib/api';
 import type { HostKeyStatus } from '../../types';
 import type { TestConnectionRequest, TestConnectionResponse } from '../../lib/api';
@@ -42,7 +43,8 @@ import {
 import { buildTestConnectionRequest } from '../../lib/testConnectionRequest';
 import { AddJumpServerDialog } from './AddJumpServerDialog';
 import { HostKeyConfirmDialog } from './HostKeyConfirmDialog';
-import { Plus, Trash2, Key, Lock, ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { ManagedSshKeySelector } from './ManagedSshKeySelector';
+import { Plus, Trash2, Key, Lock, ChevronDown, ChevronRight, Info, RefreshCw } from 'lucide-react';
 import { useSessionTreeStore } from '../../store/sessionTreeStore';
 import { useToast } from '../../hooks/useToast';
 import {
@@ -54,15 +56,20 @@ import {
 
 const SAVE_CONNECTION_KEY = 'oxideterm.saveConnection';
 
+type ConnectionTransport = 'ssh' | 'serial';
+type SerialDataBits = 5 | 6 | 7 | 8;
+type SerialStopBits = 1 | 2;
+
 type ConnectFormRequest = {
   displayName?: string;
   host: string;
   port: number;
   username: string;
-  authType: 'password' | 'key' | 'default_key' | 'agent' | 'certificate' | 'keyboard_interactive';
+  authType: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate' | 'keyboard_interactive';
   password?: string;
   keyPath?: string;
   certPath?: string;
+  managedKeyId?: string;
   passphrase?: string;
   agentForwarding?: boolean;
   postConnectCommand?: string;
@@ -83,19 +90,22 @@ export const NewConnectionModal = () => {
     createTerminalForNode,
     expandManualPreset,
   } = useSessionTreeStore();
+  const { createSerialTerminal } = useLocalTerminalStore();
   const { success: toastSuccess, error: toastError } = useToast();
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [transport, setTransport] = useState<ConnectionTransport>('ssh');
   
   // Form State
   const [name, setName] = useState('');
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [username, setUsername] = useState('root');
-  const [authType, setAuthType] = useState<'password' | 'key' | 'default_key' | 'agent' | 'certificate' | 'keyboard_interactive'>('password');
+  const [authType, setAuthType] = useState<'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate' | 'keyboard_interactive'>('password');
   const [password, setPassword] = useState('');
   const [keyPath, setKeyPath] = useState('');
   const [certPath, setCertPath] = useState('');  // Certificate path
+  const [managedKeyId, setManagedKeyId] = useState('');
   const [passphrase, setPassphrase] = useState('');  // Key passphrase for certificate
   const [saveConnection, setSaveConnection] = useState(() => {
     try {
@@ -123,6 +133,16 @@ export const NewConnectionModal = () => {
   const [pendingProxyConnectPlan, setPendingProxyConnectPlan] = useState<SessionTreeConnectPlan | null>(null);
   const [testHostKeyStatus, setTestHostKeyStatus] = useState<HostKeyStatus | null>(null);
   const [pendingTestRequest, setPendingTestRequest] = useState<TestConnectionRequest | null>(null);
+  const [serialPorts, setSerialPorts] = useState<SerialPortInfo[]>([]);
+  const [serialPortsLoading, setSerialPortsLoading] = useState(false);
+  const [serialPortPath, setSerialPortPath] = useState('');
+  const [serialBaudRate, setSerialBaudRate] = useState('115200');
+  const [serialDataBits, setSerialDataBits] = useState<SerialDataBits>(8);
+  const [serialStopBits, setSerialStopBits] = useState<SerialStopBits>(1);
+  const [serialParity, setSerialParity] = useState<'none' | 'odd' | 'even'>('none');
+  const [serialFlowControl, setSerialFlowControl] = useState<'none' | 'software' | 'hardware'>('none');
+  const [saveSerialProfile, setSaveSerialProfile] = useState(false);
+  const [serialProfileName, setSerialProfileName] = useState('');
   const isComposingRef = useRef(false);
   const kbiDisabledForProxyChain = proxyServers.length > 0;
   const currentConnectStep = pendingProxyConnectPlan
@@ -140,6 +160,20 @@ export const NewConnectionModal = () => {
       remote_dns: socks5RemoteDns,
     };
   }, [socks5Host, socks5Port, socks5RemoteDns, useSocks5Proxy]);
+
+  const loadSerialPorts = useCallback(async () => {
+    setSerialPortsLoading(true);
+    try {
+      const ports = await api.serialListPorts();
+      setSerialPorts(ports);
+      setSerialPortPath((current) => current || ports[0]?.portPath || '');
+    } catch (error) {
+      console.warn('Failed to list serial ports:', error);
+      toastError(t('modals.new_connection.serial_load_ports_failed'), String(error));
+    } finally {
+      setSerialPortsLoading(false);
+    }
+  }, [t, toastError]);
 
   const formatTestFailure = useCallback((result: TestConnectionResponse) => {
     const { summary, detail } = result.diagnostic;
@@ -184,11 +218,12 @@ export const NewConnectionModal = () => {
           host: request.host,
           port: request.port,
           username: request.username,
-          auth_type: request.authType as 'password' | 'key' | 'default_key' | 'agent' | 'certificate',
+          auth_type: request.authType as 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate',
           password: (authType === 'password' && savePassword) ? password : undefined,
           key_path: (authType === 'key' || authType === 'certificate') ? keyPath : undefined,
           cert_path: authType === 'certificate' ? certPath : undefined,
-          passphrase: (authType === 'key' || authType === 'certificate' || authType === 'default_key') && passphrase
+          managed_key_id: authType === 'managed_key' ? managedKeyId : undefined,
+          passphrase: (authType === 'key' || authType === 'certificate' || authType === 'default_key' || authType === 'managed_key') && passphrase
             ? passphrase
             : undefined,
           tags: [],
@@ -215,6 +250,7 @@ export const NewConnectionModal = () => {
     createTerminalForNode,
     group,
     keyPath,
+    managedKeyId,
     name,
     password,
     postConnectCommand,
@@ -282,7 +318,7 @@ export const NewConnectionModal = () => {
 
   // Type-safe auth type handler
   const handleAuthTypeChange = (value: string) => {
-    if (value === 'password' || value === 'key' || value === 'default_key' || value === 'agent' || value === 'certificate' || value === 'keyboard_interactive') {
+    if (value === 'password' || value === 'key' || value === 'default_key' || value === 'managed_key' || value === 'agent' || value === 'certificate' || value === 'keyboard_interactive') {
       setAuthType(value);
     }
   };
@@ -301,12 +337,34 @@ export const NewConnectionModal = () => {
         setUsername(quickConnectData.username);
         setAuthType(quickConnectData.authType ?? 'password');
         setKeyPath(quickConnectData.keyPath ?? '');
+        setManagedKeyId(quickConnectData.managedKeyId ?? '');
         setCertPath(quickConnectData.certPath ?? '');
         setProxyServers(quickConnectData.proxyChain ?? []);
         setProxyChainExpanded((quickConnectData.proxyChain?.length ?? 0) > 0);
       }
     }
   }, [modals.newConnection, quickConnectData]);
+
+  useEffect(() => {
+    const handleTransportRequest = (event: Event) => {
+      const transportRequest = event as CustomEvent<{ transport?: ConnectionTransport }>;
+      const requestedTransport = transportRequest.detail?.transport;
+      if (requestedTransport !== 'ssh' && requestedTransport !== 'serial') return;
+      setTransport(requestedTransport);
+      toggleModal('newConnection', true);
+    };
+
+    window.addEventListener('oxideterm:new-connection-transport', handleTransportRequest);
+    return () => {
+      window.removeEventListener('oxideterm:new-connection-transport', handleTransportRequest);
+    };
+  }, [toggleModal]);
+
+  useEffect(() => {
+    if (modals.newConnection && transport === 'serial') {
+      void loadSerialPorts();
+    }
+  }, [loadSerialPorts, modals.newConnection, transport]);
 
   useEffect(() => {
     if (kbiDisabledForProxyChain && authType === 'keyboard_interactive') {
@@ -356,9 +414,10 @@ export const NewConnectionModal = () => {
     host: string; 
     port: string; 
     username: string; 
-    authType: 'password' | 'key' | 'default_key' | 'agent' | 'certificate';
+    authType: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate';
     password?: string;
     keyPath?: string;
+    managedKeyId?: string;
     certPath?: string;
     passphrase?: string;
     agentForwarding?: boolean;
@@ -371,6 +430,7 @@ export const NewConnectionModal = () => {
       auth_type: server.authType,
       password: server.password,
       key_path: server.keyPath,
+      managed_key_id: server.managedKeyId,
       cert_path: server.certPath,
       passphrase: server.passphrase,
       agent_forwarding: server.agentForwarding,
@@ -383,14 +443,74 @@ export const NewConnectionModal = () => {
     setProxyServers(newServers);
   };
 
-  const canConnect = () => {
-    if (proxyServers.length > 0) {
-      return proxyServers.every(server => server.host && server.username);
-    }
-    return host && username;
+  const getSerialBaudRate = () => {
+    const parsed = Number.parseInt(serialBaudRate, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   };
 
+  const canConnect = () => {
+    if (transport === 'serial') {
+      return Boolean(serialPortPath.trim() && getSerialBaudRate());
+    }
+
+    if (proxyServers.length > 0) {
+      return proxyServers.every(server => server.host && server.username)
+        && (authType !== 'managed_key' || Boolean(managedKeyId));
+    }
+    return Boolean(host && username && (authType !== 'managed_key' || managedKeyId));
+  };
+  const serialBaudRateInvalid = transport === 'serial'
+    && serialBaudRate.trim().length > 0
+    && !getSerialBaudRate();
+
   const handleConnect = async () => {
+    if (transport === 'serial') {
+      const baudRate = getSerialBaudRate();
+      const portPath = serialPortPath.trim();
+      if (!portPath || !baudRate) return;
+
+      setLoading(true);
+      try {
+        const info = await createSerialTerminal({
+          portPath,
+          baudRate,
+          dataBits: serialDataBits,
+          stopBits: serialStopBits,
+          parity: serialParity,
+          flowControl: serialFlowControl,
+          cols: 120,
+          rows: 40,
+        });
+        createTab('local_terminal', info.id);
+        toggleModal('newConnection', false);
+
+        if (saveSerialProfile) {
+          try {
+            await api.saveSerialProfile({
+              name: serialProfileName.trim() || portPath,
+              group: null,
+              portPath,
+              baudRate,
+              dataBits: serialDataBits,
+              stopBits: serialStopBits,
+              parity: serialParity,
+              flowControl: serialFlowControl,
+            });
+            window.dispatchEvent(new CustomEvent('saved-connections-changed'));
+          } catch (saveErr) {
+            console.error('Failed to save serial profile:', saveErr);
+            toastError(t('modals.new_connection.serial_save_failed'), String(saveErr));
+          }
+        }
+      } catch (e) {
+        console.error(e);
+        toastError(t('modals.new_connection.connect_failed'), String(e));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (proxyServers.length > 0) {
       if (!proxyServers.every(server => server.host && server.username)) return;
     } else {
@@ -414,7 +534,8 @@ export const NewConnectionModal = () => {
         password: authType === 'password' ? password : undefined,
         keyPath: (authType === 'key' || authType === 'certificate') ? keyPath : undefined,
         certPath: authType === 'certificate' ? certPath : undefined,
-        passphrase: (authType === 'key' || authType === 'default_key' || authType === 'certificate') && passphrase ? passphrase : undefined,
+        managedKeyId: authType === 'managed_key' ? managedKeyId : undefined,
+        passphrase: (authType === 'key' || authType === 'default_key' || authType === 'certificate' || authType === 'managed_key') && passphrase ? passphrase : undefined,
         agentForwarding,
         postConnectCommand,
         upstreamProxy: buildUpstreamProxy(),
@@ -430,6 +551,7 @@ export const NewConnectionModal = () => {
             authType: hop.auth_type,
             password: hop.password,
             keyPath: hop.key_path,
+            managedKeyId: hop.managed_key_id,
             certPath: hop.cert_path,
             passphrase: hop.passphrase,
             agentForwarding: hop.agent_forwarding,
@@ -441,6 +563,7 @@ export const NewConnectionModal = () => {
             authType: request.authType === 'keyboard_interactive' ? 'password' : request.authType,
             password: request.password,
             keyPath: request.keyPath,
+            managedKeyId: request.managedKeyId,
             certPath: request.certPath,
             passphrase: request.passphrase,
             agentForwarding: request.agentForwarding,
@@ -501,6 +624,7 @@ export const NewConnectionModal = () => {
   };
 
   const handleTestConnection = async () => {
+    if (transport === 'serial') return;
     if (!host || !username) return;
     if (authType === 'keyboard_interactive') {
       toastError(t('modals.new_connection.test_not_supported_kbi'));
@@ -517,6 +641,7 @@ export const NewConnectionModal = () => {
         password,
         keyPath,
         certPath,
+        managedKeyId,
         passphrase,
         proxyChain: proxyServers.map((hop) => ({
           host: hop.host,
@@ -525,6 +650,7 @@ export const NewConnectionModal = () => {
           authType: hop.auth_type,
           password: hop.password,
           keyPath: hop.key_path,
+          managedKeyId: hop.managed_key_id,
           certPath: hop.cert_path,
           passphrase: hop.passphrase,
         })),
@@ -774,12 +900,31 @@ export const NewConnectionModal = () => {
           <DialogHeader className="shrink-0">
             <DialogTitle>{t('modals.new_connection.title')}</DialogTitle>
             <DialogDescription id="new-connection-description">
-              {t('modals.new_connection.description')}
+              {transport === 'serial'
+                ? t('modals.new_connection.serial_description')
+                : t('modals.new_connection.description')}
             </DialogDescription>
           </DialogHeader>
           
           <div className="flex-1 overflow-y-auto min-h-0">
           <div className="space-y-6 p-4">
+            <Tabs
+              value={transport}
+              onValueChange={(value) => {
+                if (value === 'ssh' || value === 'serial') {
+                  setTransport(value);
+                }
+              }}
+              className="w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="ssh">{t('modals.new_connection.transport_ssh')}</TabsTrigger>
+                <TabsTrigger value="serial">{t('modals.new_connection.transport_serial')}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            {transport === 'ssh' ? (
+              <>
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="name">{t('modals.new_connection.name')}</Label>
@@ -855,13 +1000,15 @@ export const NewConnectionModal = () => {
                 onValueChange={handleAuthTypeChange}
                 className="w-full"
               >
-                <TabsList className="grid w-full grid-cols-6">
-                  <TabsTrigger value="password">{t('modals.new_connection.auth_password')}</TabsTrigger>
-                  <TabsTrigger value="default_key">{t('modals.new_connection.auth_default_key')}</TabsTrigger>
-                  <TabsTrigger value="key">{t('modals.new_connection.auth_key')}</TabsTrigger>
-                  <TabsTrigger value="certificate">{t('modals.new_connection.auth_certificate')}</TabsTrigger>
-                  <TabsTrigger value="agent">{t('modals.new_connection.auth_agent')}</TabsTrigger>
-                  <TabsTrigger value="keyboard_interactive" disabled={kbiDisabledForProxyChain}>{t('modals.new_connection.auth_2fa')}</TabsTrigger>
+                {/* Split auth tabs into 3+4 so translated labels do not overlap. */}
+                <TabsList className="grid h-auto w-full grid-cols-12 gap-1">
+                  <TabsTrigger className="col-span-4 min-h-9 whitespace-normal px-2 text-center leading-tight" value="password">{t('modals.new_connection.auth_password')}</TabsTrigger>
+                  <TabsTrigger className="col-span-4 min-h-9 whitespace-normal px-2 text-center leading-tight" value="default_key">{t('modals.new_connection.auth_default_key')}</TabsTrigger>
+                  <TabsTrigger className="col-span-4 min-h-9 whitespace-normal px-2 text-center leading-tight" value="key">{t('modals.new_connection.auth_key')}</TabsTrigger>
+                  <TabsTrigger className="col-span-3 min-h-9 whitespace-normal px-2 text-center leading-tight" value="managed_key">{t('modals.new_connection.auth_managed_key')}</TabsTrigger>
+                  <TabsTrigger className="col-span-3 min-h-9 whitespace-normal px-2 text-center leading-tight" value="certificate">{t('modals.new_connection.auth_certificate')}</TabsTrigger>
+                  <TabsTrigger className="col-span-3 min-h-9 whitespace-normal px-2 text-center leading-tight" value="agent">{t('modals.new_connection.auth_agent')}</TabsTrigger>
+                  <TabsTrigger className="col-span-3 min-h-9 whitespace-normal px-2 text-center leading-tight" value="keyboard_interactive" disabled={kbiDisabledForProxyChain}>{t('modals.new_connection.auth_2fa')}</TabsTrigger>
                 </TabsList>
                 {kbiDisabledForProxyChain && (
                   <p className="pt-2 text-xs text-yellow-600">
@@ -929,7 +1076,16 @@ export const NewConnectionModal = () => {
                     </div>
                   </div>
                 </TabsContent>
-                
+
+                <TabsContent value="managed_key">
+                  <ManagedSshKeySelector
+                    selectedId={managedKeyId}
+                    onSelectedIdChange={setManagedKeyId}
+                    passphrase={passphrase}
+                    onPassphraseChange={setPassphrase}
+                  />
+                </TabsContent>
+
                 <TabsContent value="agent">
                   <div className="text-sm text-theme-text-muted pt-2 space-y-2">
                   <p>{t('modals.new_connection.agent_desc')}</p>
@@ -1221,20 +1377,201 @@ export const NewConnectionModal = () => {
               </div>
             )}
           </div>
+              </>
+            ) : (
+              <div className="space-y-5">
+                <div className="rounded-lg border border-theme-border bg-theme-bg/40 p-3">
+                  <div className="text-sm font-medium text-theme-text">
+                    {t('modals.new_connection.serial_section_title')}
+                  </div>
+                  <p className="mt-1 text-xs text-theme-text-muted">
+                    {t('modals.new_connection.serial_connect_hint')}
+                  </p>
+                </div>
+
+                <div className="grid gap-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="serial-port-path">{t('modals.new_connection.serial_port')} *</Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadSerialPorts()}
+                      disabled={serialPortsLoading}
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 mr-2 ${serialPortsLoading ? 'animate-spin' : ''}`} />
+                      {t('modals.new_connection.serial_refresh_ports')}
+                    </Button>
+                  </div>
+                  <Input
+                    id="serial-port-path"
+                    value={serialPortPath}
+                    onChange={(event) => setSerialPortPath(event.target.value)}
+                    placeholder={t('modals.new_connection.serial_port_placeholder')}
+                  />
+                  {serialPorts.length > 0 ? (
+                    <Select value={serialPortPath} onValueChange={setSerialPortPath}>
+                      <SelectTrigger>
+                        <SelectValue placeholder={t('modals.new_connection.serial_select_detected_port')} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {serialPorts.map((portInfo) => (
+                          <SelectItem key={portInfo.portPath} value={portInfo.portPath}>
+                            {portInfo.displayName || portInfo.portPath}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="text-xs text-theme-text-muted">
+                      {serialPortsLoading
+                        ? t('modals.new_connection.serial_loading_ports')
+                        : t('modals.new_connection.serial_no_ports')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-2">
+                    <Label htmlFor="serial-baud-rate">{t('modals.new_connection.serial_baud_rate')}</Label>
+                    <Input
+                      id="serial-baud-rate"
+                      inputMode="numeric"
+                      value={serialBaudRate}
+                      onChange={(event) => setSerialBaudRate(event.target.value)}
+                    />
+                    {serialBaudRateInvalid && (
+                      <p role="alert" className="text-xs text-red-400">
+                        {t('modals.new_connection.serial_invalid_baud_rate')}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t('modals.new_connection.serial_data_bits')}</Label>
+                    <Select
+                      value={String(serialDataBits)}
+                      onValueChange={(value) => {
+                        const bits = Number.parseInt(value, 10);
+                        if (bits === 5 || bits === 6 || bits === 7 || bits === 8) {
+                          setSerialDataBits(bits);
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[5, 6, 7, 8].map((bits) => (
+                          <SelectItem key={bits} value={String(bits)}>{bits}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="grid gap-2">
+                    <Label>{t('modals.new_connection.serial_stop_bits')}</Label>
+                    <Select
+                      value={String(serialStopBits)}
+                      onValueChange={(value) => {
+                        const bits = Number.parseInt(value, 10);
+                        if (bits === 1 || bits === 2) {
+                          setSerialStopBits(bits);
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 2].map((bits) => (
+                          <SelectItem key={bits} value={String(bits)}>{bits}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t('modals.new_connection.serial_parity')}</Label>
+                    <Select value={serialParity} onValueChange={(value) => {
+                      if (value === 'none' || value === 'odd' || value === 'even') {
+                        setSerialParity(value);
+                      }
+                    }}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{t('modals.new_connection.serial_parity_none')}</SelectItem>
+                        <SelectItem value="odd">{t('modals.new_connection.serial_parity_odd')}</SelectItem>
+                        <SelectItem value="even">{t('modals.new_connection.serial_parity_even')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t('modals.new_connection.serial_flow_control')}</Label>
+                    <Select value={serialFlowControl} onValueChange={(value) => {
+                      if (value === 'none' || value === 'software' || value === 'hardware') {
+                        setSerialFlowControl(value);
+                      }
+                    }}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{t('modals.new_connection.serial_flow_none')}</SelectItem>
+                        <SelectItem value="software">{t('modals.new_connection.serial_flow_software')}</SelectItem>
+                        <SelectItem value="hardware">{t('modals.new_connection.serial_flow_hardware')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-lg border border-theme-border p-3">
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="save-serial-profile"
+                      checked={saveSerialProfile}
+                      onCheckedChange={(checked) => setSaveSerialProfile(!!checked)}
+                    />
+                    <Label htmlFor="save-serial-profile">{t('modals.new_connection.save_serial_profile')}</Label>
+                  </div>
+                  {saveSerialProfile && (
+                    <div className="grid gap-2 pl-6">
+                      <Label htmlFor="serial-profile-name">
+                        {t('modals.new_connection.serial_profile_name')}
+                      </Label>
+                      <Input
+                        id="serial-profile-name"
+                        value={serialProfileName}
+                        onChange={(event) => setSerialProfileName(event.target.value)}
+                        placeholder={t('modals.new_connection.serial_profile_name_placeholder')}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
         </div>
         </div>
    
         <DialogFooter className="shrink-0">
            <Button variant="ghost" onClick={() => toggleModal('newConnection', false)}>{t('modals.new_connection.cancel')}</Button>
-           <Button
-              variant="outline"
-              onClick={handleTestConnection}
-              disabled={loading || testing || !canConnect()}
-           >
-              {testing ? t('modals.new_connection.testing') : t('modals.new_connection.test')}
-           </Button>
+           {transport === 'ssh' && (
+             <Button
+                variant="outline"
+                onClick={handleTestConnection}
+                disabled={loading || testing || !canConnect()}
+             >
+                {testing ? t('modals.new_connection.testing') : t('modals.new_connection.test')}
+             </Button>
+           )}
            <Button onClick={handleConnect} disabled={loading || testing || !canConnect()}>
-              {loading ? t('modals.new_connection.connecting') : t('modals.new_connection.connect')}
+              {loading
+                ? t('modals.new_connection.connecting')
+                : transport === 'serial'
+                  ? t('modals.new_connection.serial_open')
+                  : t('modals.new_connection.connect')}
            </Button>
         </DialogFooter>
       </DialogContent>

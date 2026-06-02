@@ -50,8 +50,8 @@
     "confirm_close_all_desc": "Fechar todas as {{count}} guias? As conexões ativas serão desconectadas.",
     "confirm_close_other_title": "Fechar outras guias",
     "confirm_close_other_desc": "Fechar as outras {{count}} guias? As conexões ativas serão desconectadas.",
-      "confirm_close_tabs_to_right_title": "Fechar abas à direita",
-      "confirm_close_tabs_to_right_desc": "Fechar as {{count}} abas à direita? As sessões SSH ativas serão desconectadas.",
+    "confirm_close_tabs_to_right_title": "Fechar abas à direita",
+    "confirm_close_tabs_to_right_desc": "Fechar as {{count}} abas à direita? As sessões SSH ativas serão desconectadas.",
     "send_to_background": "Enviar para segundo plano",
     "child_process_warning": "Este terminal tem processos filhos em execução. Fechar mesmo assim?"
   },
@@ -206,7 +206,8 @@
     "cmd_reload_window": "Recarregar janela",
     "quick_connect_alias_not_found": "Alias de config SSH '{{alias}}' não encontrado",
     "quick_connect_resolve_failed": "Erro ao resolver alias '{{alias}}'",
-    "footer_hint": "Pressione Esc para fechar"
+    "footer_hint": "Pressione Esc para fechar",
+    "cmd_open_serial_terminal": "Abrir terminal serial"
   },
   "zen_mode": {
     "hint": "Modo Zen — Pressione ⌘⇧Z para sair",
@@ -214,9 +215,9 @@
   },
   "onboarding": {
     "welcome": "Bem-vindo ao OxideTerm",
-    "subtitle": "Cliente de terminal SSH nativo em Rust",
+    "subtitle": "Workspace SSH com stack SSH puro em Rust",
     "start_exploring": "Começar a explorar",
-    "project_intro": "OxideTerm é um cliente de terminal SSH moderno e multiplataforma construído inteiramente em Rust. Gerencie servidores remotos com conexões multiplexadas, SFTP integrado, encaminhamento de portas inteligente, assistência com IA e uma ferramenta CLI companheira — seguro, rápido e extensível.",
+    "project_intro": "OxideTerm é um workspace SSH moderno e multiplataforma construído com Tauri + React e um stack SSH puro em Rust. Gerencie servidores remotos com conexões multiplexadas, SFTP integrado, encaminhamento de portas inteligente, assistência com IA e uma ferramenta CLI companheira — seguro, rápido e extensível.",
     "highlight_performance": "Performance Rust",
     "highlight_performance_desc": "I/O assíncrono, renderização WebGL, protocolo binário zero-copy.",
     "highlight_security_arch": "Segurança em primeiro",

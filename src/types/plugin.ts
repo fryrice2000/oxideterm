@@ -389,6 +389,8 @@ export type SavedConnectionSnapshot = Readonly<{
   auth_type: ConnectionInfo['auth_type'];
   key_path: ConnectionInfo['key_path'];
   cert_path: ConnectionInfo['cert_path'];
+  managed_key_id?: ConnectionInfo['managed_key_id'];
+  managed_key_name?: ConnectionInfo['managed_key_name'];
   created_at: ConnectionInfo['created_at'];
   last_used_at: ConnectionInfo['last_used_at'];
   color: ConnectionInfo['color'];
@@ -533,13 +535,15 @@ export type PluginSyncAPI = {
   /** Get lightweight local sync metadata for revision comparison */
   getLocalSyncMetadata(): Promise<LocalSyncMetadata>;
   /** Pre-flight export analysis for selected connections (or all if omitted) */
-  preflightExport(connectionIds?: string[], options?: { embedKeys?: boolean }): Promise<Readonly<ExportPreflightResult>>;
+  preflightExport(connectionIds?: string[], options?: { embedKeys?: boolean; includeManagedKeys?: boolean }): Promise<Readonly<ExportPreflightResult>>;
   /** Export selected connections (or all if omitted) to encrypted .oxide bytes */
   exportOxide(request: {
     connectionIds?: string[];
     password: string;
     description?: string;
     embedKeys?: boolean;
+    includeManagedKeys?: boolean;
+    includeManagedKeyPassphrases?: boolean;
     includeAppSettings?: boolean;
     selectedAppSettingsSections?: OxideAppSettingsSectionId[];
     includeLocalTerminalEnvVars?: boolean;

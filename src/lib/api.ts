@@ -30,6 +30,10 @@ import {
   SshHostInfo,
   ResolvedSshConfigHostInfo,
   SshBatchImportResult,
+  ConnectionImportApplyRequest,
+  ConnectionImportApplyResult,
+  ConnectionImportPreview,
+  ConnectionImportSource,
   DataDirInfo,
   DataDirCheck,
   PortableInfoResponse,
@@ -87,6 +91,11 @@ import {
   RagPendingEmbedding,
   RagSearchResult,
   UpstreamProxyConfig,
+  ManagedSshKeyInfo,
+  ManagedSshKeyUsage,
+  ManagedSshKeyDeleteResult,
+  SaveSerialProfileRequest,
+  SerialProfile,
 } from '../types';
 import type { PluginManifest, UrlInstallResult } from '../types/plugin';
 
@@ -194,6 +203,14 @@ export type TestConnectionProxyHop =
       host: string;
       port: number;
       username: string;
+      auth_type: 'managed_key';
+      managed_key_id: string;
+      passphrase?: string;
+    }
+  | {
+      host: string;
+      port: number;
+      username: string;
       auth_type: 'agent';
     }
   | {
@@ -230,6 +247,15 @@ export type TestConnectionRequest = TestConnectionRequestOptions & (
       username: string;
       name?: string;
       auth_type: 'default_key';
+      passphrase?: string;
+    }
+  | {
+      host: string;
+      port: number;
+      username: string;
+      name?: string;
+      auth_type: 'managed_key';
+      managed_key_id: string;
       passphrase?: string;
     }
   | {
@@ -307,6 +333,7 @@ export type SavedConnectionProxyHopForConnect = {
   key_path?: string;
   cert_path?: string;
   passphrase?: string;
+  managed_key_id?: string;
   agent_forwarding: boolean;
   upstream_proxy?: UpstreamProxyConfig | null;
 };
@@ -315,11 +342,12 @@ export type SavedConnectionForConnect = {
   host: string;
   port: number;
   username: string;
-  auth_type: 'password' | 'key' | 'agent' | 'certificate';
+  auth_type: 'password' | 'key' | 'managed_key' | 'agent' | 'certificate';
   password?: string;
   key_path?: string;
   cert_path?: string;
   passphrase?: string;
+  managed_key_id?: string;
   name: string;
   agent_forwarding: boolean;
   post_connect_command?: string | null;
@@ -608,6 +636,11 @@ export const api = {
     return invoke('get_connections');
   },
 
+  getSerialProfiles: async (): Promise<SerialProfile[]> => {
+    if (USE_MOCK) return [];
+    return invoke('get_serial_profiles');
+  },
+
   getRecentConnections: async (limit?: number): Promise<ConnectionInfo[]> => {
     if (USE_MOCK) return mockConnections.slice(0, limit || 5);
     return invoke('get_recent_connections', { limit: limit || null });
@@ -628,9 +661,35 @@ export const api = {
     return invoke('save_connection', { request });
   },
 
+  saveSerialProfile: async (request: SaveSerialProfileRequest): Promise<SerialProfile> => {
+    if (USE_MOCK) {
+      return {
+        id: request.id ?? 'mock-serial-profile',
+        name: request.name,
+        group: request.group ?? null,
+        portPath: request.portPath,
+        baudRate: request.baudRate ?? 115200,
+        dataBits: request.dataBits ?? 8,
+        stopBits: request.stopBits ?? 1,
+        parity: request.parity ?? 'none',
+        flowControl: request.flowControl ?? 'none',
+        connectOnOpen: request.connectOnOpen ?? false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastUsedAt: null,
+      };
+    }
+    return invoke('save_serial_profile', { request });
+  },
+
   deleteConnection: async (id: string): Promise<void> => {
     if (USE_MOCK) return;
     return invoke('delete_connection', { id });
+  },
+
+  deleteSerialProfile: async (id: string): Promise<void> => {
+    if (USE_MOCK) return;
+    return invoke('delete_serial_profile', { id });
   },
 
   deleteConnections: async (ids: string[]): Promise<number> => {
@@ -643,9 +702,57 @@ export const api = {
     return invoke('mark_connection_used', { id });
   },
 
+  markSerialProfileUsed: async (id: string): Promise<void> => {
+    if (USE_MOCK) return;
+    return invoke('mark_serial_profile_used', { id });
+  },
+
   getConnectionPassword: async (id: string): Promise<string> => {
     if (USE_MOCK) return 'mock-password';
     return invoke('get_connection_password', { id });
+  },
+
+  createManagedSshKeyFromText: async (
+    privateKey: string,
+    name?: string,
+    passphrase?: string,
+  ): Promise<ManagedSshKeyInfo> => {
+    return invoke('create_managed_ssh_key_from_text', {
+      privateKey,
+      name: name ?? null,
+      passphrase: passphrase ?? null,
+    });
+  },
+
+  createManagedSshKeyFromFile: async (
+    path: string,
+    name?: string,
+    passphrase?: string,
+  ): Promise<ManagedSshKeyInfo> => {
+    return invoke('create_managed_ssh_key_from_file', {
+      path,
+      name: name ?? null,
+      passphrase: passphrase ?? null,
+    });
+  },
+
+  listManagedSshKeys: async (): Promise<ManagedSshKeyInfo[]> => {
+    return invoke('list_managed_ssh_keys');
+  },
+
+  renameManagedSshKey: async (id: string, name: string): Promise<ManagedSshKeyInfo> => {
+    return invoke('rename_managed_ssh_key', { id, name });
+  },
+
+  getManagedSshKeyUsage: async (id: string): Promise<ManagedSshKeyUsage> => {
+    return invoke('get_managed_ssh_key_usage', { id });
+  },
+
+  deleteManagedSshKey: async (
+    id: string,
+    force = false,
+  ): Promise<ManagedSshKeyDeleteResult> => {
+    return invoke('delete_managed_ssh_key', { id, force });
   },
 
   /**
@@ -709,6 +816,21 @@ export const api = {
   importSshHosts: async (aliases: string[]): Promise<SshBatchImportResult> => {
     if (USE_MOCK) throw new Error("Mock import not implemented");
     return invoke('import_ssh_hosts', { aliases });
+  },
+
+  previewConnectionImport: async (
+    source: ConnectionImportSource,
+    paths: string[],
+  ): Promise<ConnectionImportPreview> => {
+    if (USE_MOCK) throw new Error("Mock connection import preview not implemented");
+    return invoke('preview_connection_import', { source, paths });
+  },
+
+  applyConnectionImport: async (
+    request: ConnectionImportApplyRequest,
+  ): Promise<ConnectionImportApplyResult> => {
+    if (USE_MOCK) throw new Error("Mock connection import apply not implemented");
+    return invoke('apply_connection_import', { request });
   },
 
   getDataDirectory: async (): Promise<DataDirInfo> => {
@@ -2320,6 +2442,31 @@ export const api = {
       };
     }
     return invoke('local_create_telnet_terminal', { request });
+  },
+
+  serialListPorts: async (): Promise<import('../types').SerialPortInfo[]> => {
+    if (USE_MOCK) return [];
+    return invoke('serial_list_ports');
+  },
+
+  serialOpenSession: async (request: import('../types').OpenSerialSessionRequest): Promise<import('../types').OpenSerialSessionResponse> => {
+    if (USE_MOCK) {
+      return {
+        sessionId: crypto.randomUUID(),
+        portPath: request.portPath,
+      };
+    }
+    return invoke('serial_open_session', { request });
+  },
+
+  serialWriteSession: async (request: import('../types').WriteSerialSessionRequest): Promise<void> => {
+    if (USE_MOCK) return;
+    return invoke('serial_write_session', { request });
+  },
+
+  serialCloseSession: async (sessionId: string): Promise<void> => {
+    if (USE_MOCK) return;
+    return invoke('serial_close_session', { sessionId });
   },
 
   /**

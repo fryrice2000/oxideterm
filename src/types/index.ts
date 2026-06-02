@@ -23,7 +23,7 @@ export type { ToolResultEnvelope } from '../lib/ai/tools/protocol/types';
 
 // Session Types
 export type SessionState = 'disconnected' | 'connecting' | 'connected' | 'error' | 'reconnecting';
-export type AuthType = 'password' | 'key' | 'default_key' | 'agent' | 'certificate' | 'keyboard_interactive';
+export type AuthType = 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate' | 'keyboard_interactive';
 
 export type HighlightRuleRenderMode = 'background' | 'underline' | 'outline';
 
@@ -409,10 +409,11 @@ export interface ProxyHopConfig {
   host: string;
   port: number;
   username: string;
-  auth_type: 'password' | 'key' | 'default_key' | 'agent' | 'certificate';
+  auth_type: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate';
   password?: string;
   key_path?: string;
   cert_path?: string;
+  managed_key_id?: string;
   passphrase?: string;
   agent_forwarding?: boolean;
 }
@@ -538,9 +539,11 @@ export interface ProxyHopInfo {
   host: string;
   port: number;
   username: string;
-  auth_type: 'password' | 'key' | 'agent' | 'certificate';
+  auth_type: 'password' | 'key' | 'managed_key' | 'agent' | 'certificate';
   key_path?: string;
   cert_path?: string;
+  managed_key_id?: string;
+  managed_key_name?: string;
   agent_forwarding?: boolean;
 }
 
@@ -551,9 +554,11 @@ export interface ConnectionInfo {
   host: string;
   port: number;
   username: string;
-  auth_type: 'password' | 'key' | 'agent' | 'certificate';
+  auth_type: 'password' | 'key' | 'managed_key' | 'agent' | 'certificate';
   key_path: string | null;
   cert_path: string | null;
+  managed_key_id?: string | null;
+  managed_key_name?: string | null;
   created_at: string;
   last_used_at: string | null;
   color: string | null;
@@ -562,6 +567,37 @@ export interface ConnectionInfo {
   post_connect_command?: string | null;
   proxy_chain?: ProxyHopInfo[];
   upstream_proxy?: UpstreamProxyConfig | null;
+}
+
+export type ManagedSshKeyOrigin = 'imported_file' | 'pasted_text' | 'oxide_import';
+
+export interface ManagedSshKeyInfo {
+  id: string;
+  name: string;
+  fingerprint: string;
+  public_key: string;
+  requires_passphrase: boolean;
+  origin: ManagedSshKeyOrigin;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ManagedSshKeyUsageItem {
+  connection_id: string;
+  connection_name: string;
+  location: string;
+}
+
+export interface ManagedSshKeyUsage {
+  key_id: string;
+  count: number;
+  items: ManagedSshKeyUsageItem[];
+}
+
+export interface ManagedSshKeyDeleteResult {
+  deleted: boolean;
+  key_id: string;
+  usage: ManagedSshKeyUsage;
 }
 
 export interface OxideMetadata {
@@ -576,6 +612,7 @@ export interface OxideMetadata {
   quick_command_categories_count?: number;
   plugin_settings_count?: number;
   portable_secret_count?: number;
+  managed_key_count?: number;
 }
 
 export interface ImportResult {
@@ -685,6 +722,14 @@ export interface ExportPreflightResult {
   connectionsWithPasswords: number;
   /** Connections using SSH agent */
   connectionsWithAgent: number;
+  /** External key/certificate passphrases that can be included */
+  keyPassphraseCount: number;
+  /** Managed SSH keys referenced by selected connections */
+  managedKeyCount: number;
+  /** Saved managed-key passphrases that can be included */
+  managedKeyPassphraseCount: number;
+  /** Connections blocked when managed keys are excluded */
+  blockedManagedKeyConnections: string[];
   /** Total bytes of key files (if embed_keys is enabled) */
   totalKeyBytes: number;
   /** Whether all connections can be exported */
@@ -700,10 +745,11 @@ export interface SaveConnectionRequest {
   host: string;
   port: number;
   username: string;
-  auth_type: 'password' | 'key' | 'default_key' | 'agent' | 'certificate';
+  auth_type: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate';
   password?: string;
   key_path?: string;
   cert_path?: string;
+  managed_key_id?: string;
   passphrase?: string;
   color?: string;
   tags?: string[];
@@ -711,6 +757,99 @@ export interface SaveConnectionRequest {
   post_connect_command?: string | null;
   proxy_chain?: SaveProxyHopRequest[];
   upstream_proxy?: UpstreamProxyConfig | null;
+}
+
+export type SerialParity = 'none' | 'odd' | 'even';
+export type SerialFlowControl = 'none' | 'software' | 'hardware';
+
+export interface SerialProfile {
+  id: string;
+  name: string;
+  group?: string | null;
+  portPath: string;
+  baudRate: number;
+  dataBits: 5 | 6 | 7 | 8;
+  stopBits: 1 | 2;
+  parity: SerialParity;
+  flowControl: SerialFlowControl;
+  connectOnOpen?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string | null;
+}
+
+export interface SaveSerialProfileRequest {
+  id?: string;
+  name: string;
+  group?: string | null;
+  portPath: string;
+  baudRate?: number;
+  dataBits?: 5 | 6 | 7 | 8;
+  stopBits?: 1 | 2;
+  parity?: SerialParity;
+  flowControl?: SerialFlowControl;
+  connectOnOpen?: boolean;
+}
+
+export type SerialErrorCode =
+  | 'port_not_found'
+  | 'permission_denied'
+  | 'port_busy'
+  | 'invalid_parameters'
+  | 'open_failed'
+  | 'write_failed'
+  | 'read_failed'
+  | 'device_disconnected'
+  | 'session_not_found'
+  | 'unsupported_platform';
+
+export interface SerialError {
+  code: SerialErrorCode;
+  message: string;
+  portPath?: string;
+  sessionId?: string;
+  recoverable: boolean;
+}
+
+export interface SerialPortInfo {
+  portPath: string;
+  displayName: string;
+  portType: 'usb' | 'bluetooth' | 'pci' | 'unknown';
+  manufacturer?: string;
+  product?: string;
+  serialNumber?: string;
+  vid?: number;
+  pid?: number;
+}
+
+export interface OpenSerialSessionRequest {
+  portPath: string;
+  baudRate?: number;
+  dataBits?: 5 | 6 | 7 | 8;
+  stopBits?: 1 | 2;
+  parity?: SerialParity;
+  flowControl?: SerialFlowControl;
+}
+
+export interface OpenSerialSessionResponse {
+  sessionId: string;
+  portPath: string;
+}
+
+export interface WriteSerialSessionRequest {
+  sessionId: string;
+  dataBase64: string;
+}
+
+export interface SerialDataEvent {
+  sessionId: string;
+  portPath: string;
+  dataBase64: string;
+}
+
+export interface SerialClosedEvent {
+  sessionId: string;
+  portPath: string;
 }
 
 /** Proxy hop request with credentials for save_connection */
@@ -722,6 +861,7 @@ export interface SaveProxyHopRequest {
   password?: string;
   key_path?: string;
   cert_path?: string;
+  managed_key_id?: string;
   passphrase?: string;
   agent_forwarding?: boolean;
 }
@@ -964,6 +1104,70 @@ export interface SshBatchImportResult {
   imported: number;
   skipped: number;
   errors: string[];
+}
+
+export type ConnectionImportSource = 'securecrt' | 'xshell' | 'termius';
+export type ConnectionImportDuplicateStrategy = 'skip' | 'rename';
+export type ImportedConnectionAuthType = 'password' | 'key' | 'certificate' | 'agent';
+
+export interface ImportedProxyHopDraft {
+  host: string;
+  port: number;
+  username: string;
+  authType: ImportedConnectionAuthType;
+  keyPath: string | null;
+  certPath: string | null;
+  agentForwarding: boolean;
+}
+
+export interface ImportedConnectionDraft {
+  id: string;
+  source: ConnectionImportSource;
+  sourcePath: string;
+  name: string;
+  group: string | null;
+  host: string;
+  port: number;
+  username: string;
+  authType: ImportedConnectionAuthType;
+  keyPath: string | null;
+  certPath: string | null;
+  proxyChain: ImportedProxyHopDraft[];
+  tags: string[];
+  warnings: string[];
+  unsupportedFields: string[];
+  duplicate: boolean;
+  importable: boolean;
+}
+
+export interface ConnectionImportErrorInfo {
+  sourcePath: string;
+  message: string;
+}
+
+export interface ConnectionImportPreview {
+  source: ConnectionImportSource;
+  total: number;
+  importable: number;
+  duplicates: number;
+  warnings: number;
+  errors: ConnectionImportErrorInfo[];
+  drafts: ImportedConnectionDraft[];
+}
+
+export interface ConnectionImportApplyRequest {
+  source: ConnectionImportSource;
+  paths: string[];
+  selectedDraftIds: string[];
+  duplicateStrategy: ConnectionImportDuplicateStrategy;
+  targetGroup?: string | null;
+}
+
+export interface ConnectionImportApplyResult {
+  imported: number;
+  skipped: number;
+  renamed: number;
+  errors: ConnectionImportErrorInfo[];
 }
 
 export type DataDirInfo = {
@@ -1498,10 +1702,11 @@ export interface ConnectServerRequest {
   host: string;
   port: number;
   username: string;
-  authType?: 'password' | 'key' | 'default_key' | 'agent' | 'certificate' | 'keyboard_interactive';
+  authType?: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate' | 'keyboard_interactive';
   password?: string;
   keyPath?: string;
   certPath?: string;
+  managedKeyId?: string;
   passphrase?: string;
   displayName?: string;
   agentForwarding?: boolean;
@@ -1516,10 +1721,11 @@ export interface DrillDownRequest {
   host: string;
   port: number;
   username: string;
-  authType?: 'password' | 'key' | 'default_key' | 'agent' | 'certificate';
+  authType?: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate';
   password?: string;
   keyPath?: string;
   certPath?: string;
+  managedKeyId?: string;
   passphrase?: string;
   displayName?: string;
   agentForwarding?: boolean;
@@ -1533,10 +1739,11 @@ export interface HopInfo {
   host: string;
   port: number;
   username: string;
-  authType?: 'password' | 'key' | 'default_key' | 'agent' | 'certificate';
+  authType?: 'password' | 'key' | 'default_key' | 'managed_key' | 'agent' | 'certificate';
   password?: string;
   keyPath?: string;
   certPath?: string;
+  managedKeyId?: string;
   passphrase?: string;
   agentForwarding?: boolean;
   upstreamProxy?: UpstreamProxyConfig | null;
@@ -1608,7 +1815,7 @@ export interface TopologyNodeInfo {
   /** Username */
   username: string;
   /** Auth type */
-  authType: "password" | "key" | "agent";
+  authType: "password" | "key" | "managed_key" | "agent";
   /** Is local node (start point) */
   isLocal: boolean;
   /** Neighbor nodes (reachable next hops) */
@@ -1705,7 +1912,8 @@ export interface LocalTerminalInfo {
 
 export type LocalTerminalTransport =
   | { type?: 'pty' }
-  | { type: 'telnet'; host: string; port: number };
+  | { type: 'telnet'; host: string; port: number }
+  | { type: 'serial'; portPath: string; baudRate: number };
 
 /**
  * Background (detached) session info
@@ -1753,6 +1961,14 @@ export interface CreateLocalTerminalRequest {
 export interface CreateTelnetTerminalRequest {
   host: string;
   port?: number;
+  cols?: number;
+  rows?: number;
+}
+
+/**
+ * Request to create a Serial terminal
+ */
+export interface CreateSerialTerminalRequest extends OpenSerialSessionRequest {
   cols?: number;
   rows?: number;
 }

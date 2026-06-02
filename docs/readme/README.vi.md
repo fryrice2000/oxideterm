@@ -5,22 +5,17 @@
 <h1 align="center">⚡ OxideTerm</h1>
 
 <p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
+  <strong>Workspace SSH local-first cho những người sống trong terminal.</strong>
   <br>
-  <em>Nếu bạn muốn một workspace SSH ưu tiên cục bộ, không Electron, không telemetry và không đăng ký ứng dụng, hãy star OxideTerm để nhiều người dùng SSH hơn tìm thấy nó.</em>
-</p>
-
-
-<p align="center">
-  <strong>Workspace SSH ưu tiên cục bộ: shell, SFTP, chuyển tiếp cổng, trzsz, chỉnh sửa nhẹ và AI BYOK quanh một node từ xa.</strong>
+  Kết nối tới máy từ xa một lần, rồi làm việc với shell, tệp, cổng, truyền tải, editor nhẹ và BYOK AI từ một nơi.
   <br>
-  <strong>Không Electron. Không OpenSSL. Không telemetry. Không đăng ký ứng dụng. BYOK-first. SSH thuần Rust.</strong>
+  Ứng dụng Tauri native · SSH thuần Rust · không cần tài khoản cho workflow SSH chính
+  <br>
+  <strong>Zero Electron. Zero OpenSSL. Zero telemetry. Zero subscription. BYOK-first. SSH thuần Rust.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.8-blue" alt="Phiên bản">
+  <img src="https://img.shields.io/badge/version-1.5.2-blue" alt="Phiên bản">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Nền tảng">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Giấy phép">
   <img src="https://img.shields.io/badge/rust-1.85+-orange" alt="Rust">
@@ -47,34 +42,40 @@
 
 <div align="center">
 
-https://github.com/user-attachments/assets/4ba033aa-94b5-4ed4-980c-5c3f9f21db7e
+<a href="../../docs/media/ai-terminal-demo.mp4">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideTerm AI opening a terminal demo" width="920">
+</a>
 
-*🤖 OxideSens AI — điều khiển terminal đang chạy và công cụ workspace từ một trợ lý duy nhất.*
+*Xem OxideSens làm theo yêu cầu của người dùng và mở một terminal bên trong OxideTerm.*
 
 </div>
 
 ---
 
+## Bạn có thể làm gì
+
+- Quản lý SSH terminal, SFTP, port forward, truyền tải trong terminal và local shell cạnh nhau
+- Tiếp tục làm việc khi mạng chập chờn nhờ Grace Period reconnect
+- Dùng nhà cung cấp AI của bạn để kiểm tra phiên đang chạy và thực hiện thao tác workspace đã duyệt
+
+---
+
 ## Tại sao chọn OxideTerm?
 
-| Vấn đề | Giải pháp của OxideTerm |
+| Nếu bạn quan tâm đến... | OxideTerm mang lại... |
 |---|---|
-| Workspace SSH, không chỉ là shell | **Workspace node từ xa**: terminal, SFTP, chuyển tiếp cổng, trzsz, IDE nhẹ, giám sát và ngữ cảnh AI nằm dưới cùng một node |
-| Bạn vẫn cần shell cục bộ | **Shell cục bộ tích hợp**: zsh/bash/fish/pwsh/WSL2 chạy cạnh phiên SSH, để việc cục bộ và từ xa cùng nằm trong một UI |
-| Kết nối lại = mất hết mọi thứ | **Kết nối lại với thời gian ân hạn**: thăm dò kết nối cũ trong 30 giây trước khi ngắt — vim/htop/yazi của bạn vẫn sống sót |
-| Không muốn cài IDE từ xa nặng | **Chỉnh sửa nhẹ tích hợp**: CodeMirror 6 qua SFTP, chỉ dùng agent Linux tùy chọn (~1 MB) khi cần thao tác tệp nhanh hơn |
-| Không tái sử dụng kết nối SSH | **Ghép kênh**: terminal, SFTP, chuyển tiếp, IDE chia sẻ một kết nối SSH duy nhất qua pool đếm tham chiếu |
-| Thư viện SSH phụ thuộc OpenSSL | **russh 0.59**: SSH thuần Rust biên dịch với `ring` — không phụ thuộc C |
-| Không muốn Electron | **Tauri 2.0**: backend Rust gốc, tệp nhị phân 25–40 MB |
-| Không muốn telemetry hoặc đăng ký ứng dụng | **Không tracking, workflow SSH cốt lõi không cần đăng ký ứng dụng**: SSH/SFTP/chuyển tiếp cổng/shell cục bộ không cần tài khoản hay gói đăng ký; dữ liệu mặc định ở trên máy bạn; đồng bộ cloud là tùy chọn qua [plugin chính thức](#plugin-chính-thức) |
-| Muốn AI không cần tài khoản nền tảng | **OxideSens BYOK-first**: dùng khóa OpenAI/Ollama/DeepSeek/API tương thích của bạn; OxideTerm không bán credit AI hay gói cloud |
-| Thông tin xác thực lưu trong file cấu hình dạng rõ | **Mã hóa khi lưu trữ**: mật khẩu và API key nằm trong keychain hệ thống, metadata của kết nối đã lưu được niêm phong cục bộ và file `.oxide` được mã hóa bằng ChaCha20-Poly1305 + Argon2id |
+| Một remote node, nhiều công cụ | Terminal, SFTP, port forwarding, trzsz, mini IDE, monitoring và ngữ cảnh AI cùng gắn với một workspace SSH |
+| Workflow SSH local-first | SSH, SFTP, forwarding, local shell và cấu hình hoạt động không cần đăng ký; cloud sync là tùy chọn qua [plugin chính thức](#plugin-chính-thức) |
+| BYOK AI thay vì credit nền tảng | OxideSens dùng endpoint OpenAI/Ollama/DeepSeek/OpenAI-compatible của bạn với hỗ trợ MCP và RAG |
+| Reconnect ổn định | Grace Period thăm dò kết nối cũ 30 giây trước khi thay thế, giúp vim/htop/yazi sống sót qua mất mạng ngắn |
+| Ứng dụng native Rust thuần | Ứng dụng Tauri 2.0 native, russh 0.59 biên dịch với `ring`, không Electron, không OpenSSL/libssh2 |
+| An toàn thông tin xác thực | Mật khẩu và API key ở trong OS keychain, metadata kết nối được niêm phong cục bộ, `.oxide` dùng ChaCha20-Poly1305 + Argon2id |
 
 ## Là gì / Không phải là gì
 
-OxideTerm là một **workspace SSH ưu tiên cục bộ**: mở một node từ xa một lần, rồi làm việc ở cùng một nơi với shell, tệp, cổng, truyền tệp trong terminal, chỉnh sửa nhẹ và ngữ cảnh AI.
+OxideTerm tập trung vào **workflow SSH local-first**. Nó dành cho người dùng muốn terminal, tệp, cổng, truyền tải, chỉnh sửa nhẹ và ngữ cảnh AI xoay quanh máy của họ và các node từ xa.
 
-OxideTerm **không phải** nền tảng AI cloud, dịch vụ Agent được host, hộp công cụ cho mọi giao thức từ xa, hay dự án lấy benchmark render terminal làm mục tiêu chính. Nhiều terminal hiện đại đang phát triển quanh shell cục bộ, panel AI hoặc nền tảng Agent cloud; OxideTerm tập trung vào workspace SSH ưu tiên cục bộ.
+Nó không cố trở thành nền tảng cloud Agent được host, cũng không chỉ bán benchmark render terminal. Hướng đi hẹp hơn: làm việc từ xa có cảm giác như một workspace local, không cần tài khoản OxideTerm.
 
 ---
 
@@ -103,7 +104,7 @@ Tải phiên bản mới nhất từ [GitHub Releases](https://github.com/Analys
 
 | Danh mục | Tính năng |
 |---|---|
-| **Terminal** | PTY cục bộ (zsh/bash/fish/pwsh/WSL2), SSH từ xa, chia bảng, phát sóng đầu vào, ghi/phát lại phiên (asciicast v2), kết xuất WebGL, 30+ giao diện + trình biên tập tùy chỉnh, bảng lệnh (`⌘K`), chế độ zen, truyền tệp **trzsz** tích hợp |
+| **Terminal** | PTY cục bộ (zsh/bash/fish/pwsh/WSL2), SSH từ xa, terminal serial cục bộ, chia bảng, phát sóng đầu vào, ghi/phát lại phiên (asciicast v2), kết xuất WebGL, 30+ giao diện + trình biên tập tùy chỉnh, bảng lệnh (`⌘K`), chế độ zen, truyền tệp **trzsz** tích hợp |
 | **SSH & Xác thực** | Pool kết nối & ghép kênh, ProxyJump (nhảy không giới hạn) với đồ thị topo, tự động kết nối lại với thời gian ân hạn, Chuyển tiếp Agent. Xác thực: mật khẩu, khóa SSH (RSA/Ed25519/ECDSA), SSH Agent, chứng chỉ, 2FA tương tác bàn phím, Known Hosts TOFU |
 | **SFTP** | Trình duyệt hai bảng, kéo thả, xem trước thông minh (ảnh/video/âm thanh/mã/PDF/hex/phông chữ), hàng đợi truyền tải với tiến trình & ETA, đánh dấu, giải nén lưu trữ |
 | **Chế độ IDE** | CodeMirror 6 với 30+ ngôn ngữ, cây tệp + trạng thái Git, đa tab, giải quyết xung đột, terminal tích hợp. Agent từ xa tùy chọn cho Linux (9 kiến trúc bổ sung) |
@@ -117,6 +118,12 @@ Tải phiên bản mới nhất từ [GitHub Releases](https://github.com/Analys
 ---
 
 ## Bên trong
+
+OxideTerm giữ bề mặt sản phẩm local-first, nhưng bên trong được xây cho workflow SSH nặng. Các chi tiết triển khai đầy đủ được giữ lại bên dưới.
+
+<details>
+<summary><strong>Kiến trúc, nội bộ SSH, reconnect, AI, forwarding, plugin và hơn nữa</strong></summary>
+<br>
 
 ### Kiến trúc — Giao tiếp hai mặt phẳng
 
@@ -280,7 +287,9 @@ Shell cục bộ đa nền tảng qua `portable-pty 0.8`, được bảo vệ b�
 - **CLI đồng hành** (`oxt`): nhị phân ~1 MB, JSON-RPC 2.0 qua Unix Socket / Named Pipe, status/health/list/forward/config/connect/focus/attach/SFTP/import/AI với đầu ra dạng người đọc hoặc `--json`
 - **WSL Graphics** ⚠️ thử nghiệm: trình xem VNC tích hợp — 9 môi trường desktop + chế độ ứng dụng đơn, phát hiện WSLg, Xtigervnc + noVNC
 
-#### Plugin chính thức
+</details>
+
+### Plugin chính thức
 
 | Plugin | Mô tả | Kho lưu trữ |
 |---|---|---|

@@ -6,18 +6,18 @@
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use chrono::Utc;
 use serde::Serialize;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tauri::State;
 use tauri::ipc::Channel;
 use tracing::info;
 
 use crate::commands::config::ConfigState;
 use crate::commands::forwarding::ForwardingRegistry;
-use crate::config::types::SavedAuth;
+use crate::config::types::{ConfigFile, SavedAuth};
 use crate::oxide_file::{
-    EncryptedAuth, EncryptedConnection, EncryptedForward, EncryptedPayload, EncryptedPluginSetting,
-    EncryptedPortableSecret, EncryptedProxyHop, OxideMetadata, compute_checksum,
-    encrypt_oxide_file, encrypt_oxide_file_with_progress,
+    EncryptedAuth, EncryptedConnection, EncryptedForward, EncryptedManagedKeyMetadata,
+    EncryptedPayload, EncryptedPluginSetting, EncryptedPortableSecret, EncryptedProxyHop,
+    OxideMetadata, compute_checksum, encrypt_oxide_file, encrypt_oxide_file_with_progress,
 };
 use zeroize::Zeroizing;
 
@@ -35,12 +35,50 @@ pub struct ExportPreflightResult {
     pub connections_with_passwords: usize,
     /// Connections using SSH agent
     pub connections_with_agent: usize,
+    /// External key/certificate passphrases that can be included
+    pub key_passphrase_count: usize,
+    /// Managed SSH keys referenced by selected connections
+    pub managed_key_count: usize,
+    /// Saved managed-key passphrases that can be included
+    pub managed_key_passphrase_count: usize,
+    /// Connections that cannot be exported if managed keys are excluded
+    pub blocked_managed_key_connections: Vec<String>,
     /// Total bytes of key files (if embed_keys is enabled)
     pub total_key_bytes: u64,
     /// Whether all connections can be exported
     pub can_export: bool,
     /// Portable secrets that can be bundled for migration (for example AI provider keys)
     pub portable_secret_count: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OxideCredentialExportOptions {
+    include_passwords: bool,
+    include_key_passphrases: bool,
+    include_external_key_files: bool,
+    include_managed_keys: bool,
+    include_managed_key_passphrases: bool,
+    include_portable_secrets: bool,
+}
+
+impl OxideCredentialExportOptions {
+    fn from_legacy_args(
+        embed_keys: Option<bool>,
+        include_portable_secrets: Option<bool>,
+        include_passwords: Option<bool>,
+        include_key_passphrases: Option<bool>,
+        include_managed_keys: Option<bool>,
+        include_managed_key_passphrases: Option<bool>,
+    ) -> Self {
+        Self {
+            include_passwords: include_passwords.unwrap_or(false),
+            include_key_passphrases: include_key_passphrases.unwrap_or(true),
+            include_external_key_files: embed_keys.unwrap_or(false),
+            include_managed_keys: include_managed_keys.unwrap_or(true),
+            include_managed_key_passphrases: include_managed_key_passphrases.unwrap_or(false),
+            include_portable_secrets: include_portable_secrets.unwrap_or(false),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,6 +178,22 @@ fn check_key_file_exists(path: &str) -> Option<u64> {
     fs::metadata(&expanded_path).ok().map(|m| m.len())
 }
 
+fn has_saved_passphrase(auth: &SavedAuth) -> bool {
+    match auth {
+        SavedAuth::Key {
+            has_passphrase,
+            passphrase_keychain_id,
+            ..
+        }
+        | SavedAuth::Certificate {
+            has_passphrase,
+            passphrase_keychain_id,
+            ..
+        } => *has_passphrase && passphrase_keychain_id.is_some(),
+        _ => false,
+    }
+}
+
 fn export_forward(forward: &crate::state::PersistedForward) -> EncryptedForward {
     EncryptedForward {
         forward_type: forward.forward_type.as_str().to_string(),
@@ -159,6 +213,16 @@ fn count_quick_commands(snapshot_json: &str) -> Option<(usize, usize)> {
     Some((commands, categories))
 }
 
+fn managed_key_fallback_filename(fingerprint: &str) -> String {
+    let sanitized = fingerprint
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string();
+    format!("managed-{}.key", sanitized)
+}
+
 /// Pre-flight check before export - detects issues early
 #[tauri::command]
 pub async fn preflight_export(
@@ -166,6 +230,10 @@ pub async fn preflight_export(
     connection_ids: Vec<String>,
     embed_keys: Option<bool>,
     include_portable_secrets: Option<bool>,
+    include_passwords: Option<bool>,
+    include_key_passphrases: Option<bool>,
+    include_managed_keys: Option<bool>,
+    include_managed_key_passphrases: Option<bool>,
     config_state: State<'_, Arc<ConfigState>>,
 ) -> Result<ExportPreflightResult, String> {
     info!(
@@ -174,20 +242,44 @@ pub async fn preflight_export(
     );
 
     let config = config_state.get_config_snapshot();
-    let should_embed_keys = embed_keys.unwrap_or(false);
-
-    let mut missing_keys: Vec<(String, String)> = Vec::new();
-    let mut connections_with_keys = 0;
-    let mut connections_with_passwords = 0;
-    let mut connections_with_agent = 0;
-    let mut total_key_bytes: u64 = 0;
-    let portable_secret_count = if include_portable_secrets.unwrap_or(false) {
+    let credential_options = OxideCredentialExportOptions::from_legacy_args(
+        embed_keys,
+        include_portable_secrets,
+        include_passwords,
+        include_key_passphrases,
+        include_managed_keys,
+        include_managed_key_passphrases,
+    );
+    let portable_secret_count = if credential_options.include_portable_secrets {
         config_state.count_exportable_ai_provider_keys(&app_handle)?
     } else {
         0
     };
 
-    for id in &connection_ids {
+    Ok(preflight_export_from_config(
+        &config,
+        &connection_ids,
+        &credential_options,
+        portable_secret_count,
+    ))
+}
+
+fn preflight_export_from_config(
+    config: &ConfigFile,
+    connection_ids: &[String],
+    credential_options: &OxideCredentialExportOptions,
+    portable_secret_count: usize,
+) -> ExportPreflightResult {
+    let mut missing_keys: Vec<(String, String)> = Vec::new();
+    let mut connections_with_keys = 0;
+    let mut connections_with_passwords = 0;
+    let mut connections_with_agent = 0;
+    let mut key_passphrase_count = 0;
+    let mut managed_key_ids = HashSet::new();
+    let mut managed_key_passphrase_count = 0;
+    let mut blocked_managed_key_connections = Vec::new();
+    let mut total_key_bytes: u64 = 0;
+    for id in connection_ids {
         let saved_conn = match config.get_connection(id) {
             Some(c) => c,
             None => continue,
@@ -200,7 +292,10 @@ pub async fn preflight_export(
             }
             SavedAuth::Key { key_path, .. } => {
                 connections_with_keys += 1;
-                if should_embed_keys {
+                if has_saved_passphrase(&saved_conn.auth) {
+                    key_passphrase_count += 1;
+                }
+                if credential_options.include_external_key_files {
                     if let Some(size) = check_key_file_exists(key_path) {
                         total_key_bytes += size;
                     } else {
@@ -214,7 +309,10 @@ pub async fn preflight_export(
                 ..
             } => {
                 connections_with_keys += 1;
-                if should_embed_keys {
+                if has_saved_passphrase(&saved_conn.auth) {
+                    key_passphrase_count += 1;
+                }
+                if credential_options.include_external_key_files {
                     if let Some(size) = check_key_file_exists(key_path) {
                         total_key_bytes += size;
                     } else {
@@ -225,6 +323,19 @@ pub async fn preflight_export(
                     } else {
                         missing_keys.push((saved_conn.name.clone(), cert_path.clone()));
                     }
+                }
+            }
+            SavedAuth::ManagedKey {
+                key_id,
+                passphrase_keychain_id,
+            } => {
+                connections_with_keys += 1;
+                managed_key_ids.insert(key_id.clone());
+                if passphrase_keychain_id.is_some() {
+                    managed_key_passphrase_count += 1;
+                }
+                if !credential_options.include_managed_keys {
+                    blocked_managed_key_connections.push(saved_conn.name.clone());
                 }
             }
             SavedAuth::Agent => {
@@ -239,7 +350,10 @@ pub async fn preflight_export(
                     // Don't double count, proxy passwords are fine
                 }
                 SavedAuth::Key { key_path, .. } => {
-                    if should_embed_keys {
+                    if has_saved_passphrase(&hop.auth) {
+                        key_passphrase_count += 1;
+                    }
+                    if credential_options.include_external_key_files {
                         if let Some(size) = check_key_file_exists(key_path) {
                             total_key_bytes += size;
                         } else {
@@ -253,7 +367,10 @@ pub async fn preflight_export(
                     cert_path,
                     ..
                 } => {
-                    if should_embed_keys {
+                    if has_saved_passphrase(&hop.auth) {
+                        key_passphrase_count += 1;
+                    }
+                    if credential_options.include_external_key_files {
                         if let Some(size) = check_key_file_exists(key_path) {
                             total_key_bytes += size;
                         } else {
@@ -268,21 +385,38 @@ pub async fn preflight_export(
                         }
                     }
                 }
+                SavedAuth::ManagedKey {
+                    key_id,
+                    passphrase_keychain_id,
+                } => {
+                    managed_key_ids.insert(key_id.clone());
+                    if passphrase_keychain_id.is_some() {
+                        managed_key_passphrase_count += 1;
+                    }
+                    if !credential_options.include_managed_keys {
+                        blocked_managed_key_connections
+                            .push(format!("{} (proxy)", saved_conn.name));
+                    }
+                }
                 SavedAuth::Agent => {}
             }
         }
     }
 
-    Ok(ExportPreflightResult {
+    ExportPreflightResult {
         total_connections: connection_ids.len(),
         missing_keys,
         connections_with_keys,
         connections_with_passwords,
         connections_with_agent,
+        key_passphrase_count,
+        managed_key_count: managed_key_ids.len(),
+        managed_key_passphrase_count,
+        blocked_managed_key_connections,
         total_key_bytes,
-        can_export: true, // We can always export, missing keys just won't be embedded
+        can_export: credential_options.include_managed_keys || managed_key_ids.is_empty(),
         portable_secret_count,
-    })
+    }
 }
 
 /// Export connections to encrypted .oxide file
@@ -294,6 +428,10 @@ pub async fn export_to_oxide(
     description: Option<String>,
     embed_keys: Option<bool>,
     include_portable_secrets: Option<bool>,
+    include_passwords: Option<bool>,
+    include_key_passphrases: Option<bool>,
+    include_managed_keys: Option<bool>,
+    include_managed_key_passphrases: Option<bool>,
     selected_forward_ids: Option<Vec<String>>,
     app_settings_json: Option<String>,
     quick_commands_json: Option<String>,
@@ -308,6 +446,10 @@ pub async fn export_to_oxide(
         description,
         embed_keys,
         include_portable_secrets,
+        include_passwords,
+        include_key_passphrases,
+        include_managed_keys,
+        include_managed_key_passphrases,
         selected_forward_ids,
         app_settings_json,
         quick_commands_json,
@@ -327,6 +469,10 @@ pub async fn export_to_oxide_with_progress(
     description: Option<String>,
     embed_keys: Option<bool>,
     include_portable_secrets: Option<bool>,
+    include_passwords: Option<bool>,
+    include_key_passphrases: Option<bool>,
+    include_managed_keys: Option<bool>,
+    include_managed_key_passphrases: Option<bool>,
     selected_forward_ids: Option<Vec<String>>,
     app_settings_json: Option<String>,
     quick_commands_json: Option<String>,
@@ -342,6 +488,10 @@ pub async fn export_to_oxide_with_progress(
         description,
         embed_keys,
         include_portable_secrets,
+        include_passwords,
+        include_key_passphrases,
+        include_managed_keys,
+        include_managed_key_passphrases,
         selected_forward_ids,
         app_settings_json,
         quick_commands_json,
@@ -360,6 +510,10 @@ async fn export_to_oxide_inner(
     description: Option<String>,
     embed_keys: Option<bool>,
     include_portable_secrets: Option<bool>,
+    include_passwords: Option<bool>,
+    include_key_passphrases: Option<bool>,
+    include_managed_keys: Option<bool>,
+    include_managed_key_passphrases: Option<bool>,
     selected_forward_ids: Option<Vec<String>>,
     app_settings_json: Option<String>,
     quick_commands_json: Option<String>,
@@ -368,8 +522,16 @@ async fn export_to_oxide_inner(
     forwarding_registry: State<'_, Arc<ForwardingRegistry>>,
     on_progress: Option<Channel<OxideExportProgressEvent>>,
 ) -> Result<Vec<u8>, String> {
-    let should_embed_keys = embed_keys.unwrap_or(false);
-    let should_include_portable_secrets = include_portable_secrets.unwrap_or(false);
+    let credential_options = OxideCredentialExportOptions::from_legacy_args(
+        embed_keys,
+        include_portable_secrets,
+        include_passwords,
+        include_key_passphrases,
+        include_managed_keys,
+        include_managed_key_passphrases,
+    );
+    let should_embed_keys = credential_options.include_external_key_files;
+    let should_include_portable_secrets = credential_options.include_portable_secrets;
     info!(
         "Exporting {} connections to .oxide file (embed_keys={})",
         connection_ids.len(),
@@ -391,6 +553,7 @@ async fn export_to_oxide_inner(
     let selected_forward_ids =
         selected_forward_ids.map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
     let mut connections = Vec::new();
+    let mut managed_key_ids = HashSet::new();
 
     for id in &connection_ids {
         let saved_conn = config
@@ -400,16 +563,31 @@ async fn export_to_oxide_inner(
         // Helper function to convert SavedAuth to EncryptedAuth
         let convert_auth = |auth: &SavedAuth, context: &str| -> Result<EncryptedAuth, String> {
             match auth {
-                SavedAuth::Password { .. } => Ok(EncryptedAuth::Password {
-                    password: Zeroizing::new(String::new()),
-                }),
+                SavedAuth::Password { keychain_id } => {
+                    let password = if credential_options.include_passwords {
+                        keychain_id
+                            .as_ref()
+                            .map(|kc_id| {
+                                config_state.get_keychain_value(kc_id).map_err(|e| {
+                                    format!("Password keychain error for {}: {}", context, e)
+                                })
+                            })
+                            .transpose()?
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    Ok(EncryptedAuth::Password {
+                        password: Zeroizing::new(password),
+                    })
+                }
                 SavedAuth::Key {
                     key_path,
                     has_passphrase,
                     passphrase_keychain_id,
                 } => {
                     let passphrase =
-                        if *has_passphrase {
+                        if credential_options.include_key_passphrases && *has_passphrase {
                             if let Some(kc_id) = passphrase_keychain_id {
                                 Some(config_state.get_keychain_value(kc_id).map_err(|e| {
                                     format!("Keychain error for {}: {}", context, e)
@@ -434,6 +612,7 @@ async fn export_to_oxide_inner(
                         key_path: key_path.clone(),
                         passphrase: passphrase.map(Zeroizing::new),
                         embedded_key,
+                        managed_key: None,
                     })
                 }
                 SavedAuth::Certificate {
@@ -443,7 +622,7 @@ async fn export_to_oxide_inner(
                     passphrase_keychain_id,
                 } => {
                     let passphrase =
-                        if *has_passphrase {
+                        if credential_options.include_key_passphrases && *has_passphrase {
                             if let Some(kc_id) = passphrase_keychain_id {
                                 Some(config_state.get_keychain_value(kc_id).map_err(|e| {
                                     format!("Keychain error for {}: {}", context, e)
@@ -477,6 +656,52 @@ async fn export_to_oxide_inner(
                         passphrase: passphrase.map(Zeroizing::new),
                         embedded_key,
                         embedded_cert,
+                        managed_key: None,
+                    })
+                }
+                SavedAuth::ManagedKey {
+                    key_id,
+                    passphrase_keychain_id,
+                } => {
+                    if !credential_options.include_managed_keys {
+                        return Err(format!(
+                            "Managed key export is disabled for {}. Include managed keys or skip this connection.",
+                            context
+                        ));
+                    }
+                    let metadata = config_state
+                        .get_managed_ssh_key_metadata(key_id)
+                        .map_err(|e| format!("Managed key error for {}: {}", context, e))?;
+                    let private_key = config_state
+                        .resolve_managed_ssh_key_private_key(key_id)
+                        .map_err(|e| format!("Managed key secret error for {}: {}", context, e))?;
+                    let passphrase = if credential_options.include_managed_key_passphrases {
+                        passphrase_keychain_id
+                            .as_ref()
+                            .map(|kc_id| {
+                                config_state.get_keychain_value(kc_id).map_err(|e| {
+                                    format!("Managed key passphrase error for {}: {}", context, e)
+                                })
+                            })
+                            .transpose()?
+                    } else {
+                        None
+                    };
+
+                    Ok(EncryptedAuth::Key {
+                        key_path: managed_key_fallback_filename(&metadata.fingerprint),
+                        passphrase: passphrase.map(Zeroizing::new),
+                        // This base64 payload is still secret material. It is kept only
+                        // inside the encrypted .oxide payload and zeroized with the auth enum.
+                        embedded_key: Some(Zeroizing::new(BASE64.encode(private_key.as_bytes()))),
+                        managed_key: Some(EncryptedManagedKeyMetadata {
+                            key_id: metadata.id,
+                            name: metadata.name,
+                            fingerprint: Some(metadata.fingerprint),
+                            public_key: Some(metadata.public_key),
+                            origin: Some("oxide_import".to_string()),
+                            requires_passphrase: Some(metadata.requires_passphrase),
+                        }),
                     })
                 }
                 SavedAuth::Agent => Ok(EncryptedAuth::Agent),
@@ -519,6 +744,15 @@ async fn export_to_oxide_inner(
                 username: jump_conn.username.clone(),
                 auth: hop_auth,
             });
+        }
+
+        if let SavedAuth::ManagedKey { key_id, .. } = &saved_conn.auth {
+            managed_key_ids.insert(key_id.clone());
+        }
+        for hop in &saved_conn.proxy_chain {
+            if let SavedAuth::ManagedKey { key_id, .. } = &hop.auth {
+                managed_key_ids.insert(key_id.clone());
+            }
         }
 
         // Export target server with its proxy_chain
@@ -610,6 +844,7 @@ async fn export_to_oxide_inner(
             .then_some(payload.plugin_settings.len()),
         portable_secret_count: (!payload.portable_secrets.is_empty())
             .then_some(payload.portable_secrets.len()),
+        managed_key_count: (!managed_key_ids.is_empty()).then_some(managed_key_ids.len()),
     };
     report_progress("building_metadata", &mut current_step);
 
@@ -642,6 +877,7 @@ async fn export_to_oxide_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{CONFIG_VERSION, ConnectionOptions, ProxyHopConfig, SavedConnection};
 
     #[test]
     fn test_password_validation() {
@@ -655,5 +891,81 @@ mod tests {
         // Longer passwords — valid
         assert!(validate_password("mysyncpass").is_ok());
         assert!(validate_password("ValidPass123!").is_ok());
+    }
+
+    fn managed_key_connection() -> SavedConnection {
+        SavedConnection {
+            id: "conn-1".to_string(),
+            version: CONFIG_VERSION,
+            name: "Prod".to_string(),
+            group: None,
+            host: "prod.example.com".to_string(),
+            port: 22,
+            username: "root".to_string(),
+            auth: SavedAuth::ManagedKey {
+                key_id: "managed-key-1".to_string(),
+                passphrase_keychain_id: Some("managed-passphrase-1".to_string()),
+            },
+            options: ConnectionOptions::default(),
+            created_at: Utc::now(),
+            last_used_at: None,
+            updated_at: None,
+            color: None,
+            tags: Vec::new(),
+            proxy_chain: vec![ProxyHopConfig {
+                host: "jump.example.com".to_string(),
+                port: 22,
+                username: "jump".to_string(),
+                auth: SavedAuth::ManagedKey {
+                    key_id: "managed-key-2".to_string(),
+                    passphrase_keychain_id: Some("managed-passphrase-2".to_string()),
+                },
+                agent_forwarding: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn preflight_blocks_managed_key_connections_when_managed_keys_are_excluded() {
+        let mut config = ConfigFile::default();
+        config.add_connection(managed_key_connection());
+        let options = OxideCredentialExportOptions::from_legacy_args(
+            Some(false),
+            Some(false),
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(false),
+        );
+
+        let result = preflight_export_from_config(&config, &["conn-1".to_string()], &options, 0);
+
+        assert!(!result.can_export);
+        assert_eq!(result.managed_key_count, 2);
+        assert_eq!(result.managed_key_passphrase_count, 2);
+        assert_eq!(
+            result.blocked_managed_key_connections,
+            vec!["Prod".to_string(), "Prod (proxy)".to_string()]
+        );
+    }
+
+    #[test]
+    fn preflight_allows_managed_key_connections_when_managed_keys_are_included() {
+        let mut config = ConfigFile::default();
+        config.add_connection(managed_key_connection());
+        let options = OxideCredentialExportOptions::from_legacy_args(
+            Some(false),
+            Some(false),
+            Some(false),
+            Some(true),
+            Some(true),
+            Some(false),
+        );
+
+        let result = preflight_export_from_config(&config, &["conn-1".to_string()], &options, 0);
+
+        assert!(result.can_export);
+        assert_eq!(result.managed_key_count, 2);
+        assert!(result.blocked_managed_key_connections.is_empty());
     }
 }

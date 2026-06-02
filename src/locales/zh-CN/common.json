@@ -50,8 +50,8 @@
     "confirm_close_all_desc": "关闭全部 {{count}} 个标签页？活动连接将被断开。",
     "confirm_close_other_title": "关闭其他标签页",
     "confirm_close_other_desc": "关闭其他 {{count}} 个标签页？活动连接将被断开。",
-      "confirm_close_tabs_to_right_title": "关闭右侧标签页",
-      "confirm_close_tabs_to_right_desc": "关闭右侧的 {{count}} 个标签页？活动 SSH 会话将被断开。",
+    "confirm_close_tabs_to_right_title": "关闭右侧标签页",
+    "confirm_close_tabs_to_right_desc": "关闭右侧的 {{count}} 个标签页？活动 SSH 会话将被断开。",
     "send_to_background": "移至后台",
     "child_process_warning": "此终端有正在运行的子进程。确定要关闭吗？"
   },
@@ -206,7 +206,8 @@
     "cmd_reload_window": "重新加载窗口",
     "quick_connect_alias_not_found": "未找到名为 {{alias}} 的 SSH config alias",
     "quick_connect_resolve_failed": "解析 SSH config alias {{alias}} 失败",
-    "footer_hint": "按 Esc 关闭"
+    "footer_hint": "按 Esc 关闭",
+    "cmd_open_serial_terminal": "打开串口终端"
   },
   "zen_mode": {
     "hint": "Zen 模式 — 按 ⌘⇧Z 退出",
@@ -214,9 +215,9 @@
   },
   "onboarding": {
     "welcome": "欢迎使用 OxideTerm",
-    "subtitle": "Rust 原生 SSH 终端客户端",
+    "subtitle": "纯 Rust SSH 栈的 SSH 工作区",
     "start_exploring": "开始探索",
-    "project_intro": "OxideTerm 是一款基于 Rust 构建的现代跨平台 SSH 终端客户端。集成多路复用连接、SFTP 文件管理、智能端口转发、AI 辅助终端与命令行伴侣工具 — 安全、高效、可扩展。",
+    "project_intro": "OxideTerm 是一款基于 Tauri + React、采用纯 Rust SSH 栈的现代跨平台 SSH 工作区。集成多路复用连接、SFTP 文件管理、智能端口转发、AI 辅助终端与命令行伴侣工具 — 安全、高效、可扩展。",
     "highlight_performance": "Rust 高性能",
     "highlight_performance_desc": "异步 I/O、WebGL 渲染、零拷贝二进制协议。",
     "highlight_security_arch": "安全优先",
