@@ -42,7 +42,6 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import {
   buildSavedConnectionTestRequest,
-  buildTestConnectionRequest,
   requiresSavedConnectionPasswordPrompt,
 } from '../../lib/testConnectionRequest';
 import type { ConnectionInfo, HostKeyStatus, SerialProfile } from '../../types';
@@ -464,17 +463,19 @@ export const SessionManagerPanel = () => {
     certPath,
     passphrase,
   }: EditConnectionSubmitPayload) => {
+    const savedConn = await api.getSavedConnectionForConnect(connection.id);
     await prepareTestConnection(
       `${connection.username}@${connection.host}:${connection.port}`,
-      buildTestConnectionRequest({
+      buildSavedConnectionTestRequest({
+        ...savedConn,
+        name: connection.name,
         host: connection.host,
         port: connection.port,
         username: connection.username,
-        name: connection.name,
-        authType,
+        auth_type: authType,
         password,
-        keyPath,
-        certPath,
+        key_path: keyPath,
+        cert_path: certPath,
         passphrase,
       }),
     );

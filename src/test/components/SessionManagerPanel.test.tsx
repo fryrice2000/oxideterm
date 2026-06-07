@@ -322,6 +322,14 @@ describe('SessionManagerPanel', () => {
   });
 
   it('submits prompted credentials into testConnection after opening the test modal', async () => {
+    const upstreamProxy = {
+      protocol: 'socks5' as const,
+      host: '192.168.28.2',
+      port: 1081,
+      auth: { type: 'none' as const },
+      remoteDns: true,
+      noProxy: '',
+    };
     vi.mocked(api.getSavedConnectionForConnect).mockResolvedValue({
       name: 'Test Conn',
       host: 'example.com',
@@ -330,6 +338,7 @@ describe('SessionManagerPanel', () => {
       auth_type: 'password',
       agent_forwarding: false,
       proxy_chain: [],
+      upstream_proxy: upstreamProxy,
     });
     vi.mocked(api.testConnection).mockResolvedValue({
       success: true,
@@ -359,6 +368,7 @@ describe('SessionManagerPanel', () => {
         name: 'Test Conn',
         auth_type: 'password',
         password: 'secret',
+        upstream_proxy: upstreamProxy,
       });
     });
   });

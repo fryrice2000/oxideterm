@@ -21,6 +21,17 @@ import { useAppStore } from '../../store/appStore';
 import { useSessionTreeStore } from '../../store/sessionTreeStore';
 import { api } from '../../lib/api';
 
+const mapPresetAuthType = (
+  authType: string,
+): 'password' | 'key' | 'managed_key' | 'agent' | 'certificate' => {
+  if (authType === 'agent') return 'agent';
+  if (authType === 'certificate') return 'certificate';
+  if (authType === 'key') return 'key';
+  if (authType === 'managed_key') return 'managed_key';
+  if (authType === 'password') return 'password';
+  return 'key';
+};
+
 export type EditConnectionSubmitPayload = {
   connection: ConnectionInfo;
   authType: 'password' | 'key' | 'agent' | 'certificate';
@@ -48,8 +59,8 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
   onSubmit,
 }) => {
   const { t } = useTranslation();
-  const { groups, loadGroups } = useAppStore();
-  const { connectNodeWithAncestors } = useSessionTreeStore();
+  const { groups, loadGroups, createTab } = useAppStore();
+  const { connectNodeWithAncestors, createTerminalForNode } = useSessionTreeStore();
   const [password, setPassword] = useState('');
   const [keyPath, setKeyPath] = useState('');
   const [certPath, setCertPath] = useState('');
@@ -97,7 +108,24 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
           passphrase: (authType === 'key' || authType === 'certificate') && passphrase ? passphrase : undefined,
         });
       } else {
-        // Build the preset chain request (direct connection, no hops)
+        const savedConn = await api.getSavedConnectionForConnect(connection.id).catch(() => null);
+        const upstreamProxy = savedConn?.upstream_proxy ?? undefined;
+        const hops = savedConn?.proxy_chain.map((hop) => ({
+          host: hop.host,
+          port: hop.port,
+          username: hop.username,
+          authType: mapPresetAuthType(hop.auth_type),
+          password: hop.password,
+          keyPath: hop.key_path,
+          certPath: hop.cert_path,
+          managedKeyId: hop.managed_key_id,
+          passphrase: hop.passphrase,
+          agentForwarding: hop.agent_forwarding,
+        })) ?? [];
+
+        // Build the preset chain request using the saved connection metadata
+        // so connection-level upstream proxy and proxy chain settings survive
+        // credential prompts.
         const target = {
           host: connection.host,
           port: connection.port,
@@ -113,12 +141,18 @@ export const EditConnectionModal: React.FC<EditConnectionModalProps> = ({
         const { expandManualPreset } = useSessionTreeStore.getState();
         const result = await expandManualPreset({
           savedConnectionId: connection.id,
-          hops: [],
+          hops,
           target,
+          upstreamProxy,
         });
 
         // Connect via the session tree
-        await connectNodeWithAncestors(result.targetNodeId);
+        await connectNodeWithAncestors(result.targetNodeId, { rootUpstreamProxy: upstreamProxy });
+        const postConnectCommand = savedConn?.post_connect_command?.trim();
+        const terminalId = postConnectCommand
+          ? await createTerminalForNode(result.targetNodeId, undefined, undefined, { postConnectCommand })
+          : await createTerminalForNode(result.targetNodeId);
+        createTab('terminal', terminalId);
 
         // Mark as used
         await api.markConnectionUsed(connection.id);

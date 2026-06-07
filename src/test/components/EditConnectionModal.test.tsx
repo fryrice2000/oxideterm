@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -41,28 +41,52 @@ vi.mock('@/components/ui/select', () => ({
   SelectValue: () => null,
 }));
 
+const appStoreMocks = vi.hoisted(() => ({
+  createTab: vi.fn(),
+}));
+
 vi.mock('@/store/appStore', () => ({
   useAppStore: () => ({
     groups: [],
     loadGroups: vi.fn(),
+    createTab: appStoreMocks.createTab,
   }),
 }));
 
-vi.mock('@/store/sessionTreeStore', () => ({
-  useSessionTreeStore: () => ({
-    connectNodeWithAncestors: vi.fn(),
-  }),
+const sessionTreeMocks = vi.hoisted(() => ({
+  connectNodeWithAncestors: vi.fn(),
+  expandManualPreset: vi.fn(),
+  createTerminalForNode: vi.fn(),
 }));
+
+vi.mock('@/store/sessionTreeStore', () => {
+  const useSessionTreeStore = () => ({
+    connectNodeWithAncestors: sessionTreeMocks.connectNodeWithAncestors,
+    createTerminalForNode: sessionTreeMocks.createTerminalForNode,
+  });
+  useSessionTreeStore.getState = () => ({
+    expandManualPreset: sessionTreeMocks.expandManualPreset,
+  });
+  return { useSessionTreeStore };
+});
 
 vi.mock('@/lib/api', () => ({
   api: {
+    getSavedConnectionForConnect: vi.fn(),
     markConnectionUsed: vi.fn(),
   },
 }));
 
 import { EditConnectionModal } from '@/components/modals/EditConnectionModal';
+import { api } from '@/lib/api';
 
 describe('EditConnectionModal', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionTreeMocks.expandManualPreset.mockResolvedValue({ targetNodeId: 'node-1' });
+    sessionTreeMocks.createTerminalForNode.mockResolvedValue('term-1');
+  });
+
   it('allows submitting password auth with an explicitly empty password', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
 
@@ -93,6 +117,60 @@ describe('EditConnectionModal', () => {
         authType: 'password',
         password: '',
       }));
+    });
+  });
+
+  it('preserves saved upstream proxy when connecting after a password prompt', async () => {
+    const upstreamProxy = {
+      protocol: 'socks5' as const,
+      host: '192.168.28.2',
+      port: 1081,
+      auth: { type: 'none' as const },
+      remoteDns: true,
+      noProxy: '',
+    };
+    vi.mocked(api.getSavedConnectionForConnect).mockResolvedValue({
+      name: 'Proxy Host',
+      host: '192.168.6.228',
+      port: 22,
+      username: 'tester',
+      auth_type: 'password',
+      agent_forwarding: false,
+      proxy_chain: [],
+      upstream_proxy: upstreamProxy,
+    });
+
+    render(
+      <EditConnectionModal
+        open={true}
+        onOpenChange={vi.fn()}
+        action="connect"
+        connection={{
+          id: 'conn-1',
+          name: 'Proxy Host',
+          host: '192.168.6.228',
+          port: 22,
+          username: 'tester',
+          auth_type: 'password',
+        } as never}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('modals.edit_connection.password_placeholder'), {
+      target: { value: 'ssh-secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'modals.edit_connection.connect' }));
+
+    await waitFor(() => {
+      expect(sessionTreeMocks.expandManualPreset).toHaveBeenCalledWith(expect.objectContaining({
+        savedConnectionId: 'conn-1',
+        upstreamProxy,
+      }));
+      expect(sessionTreeMocks.connectNodeWithAncestors).toHaveBeenCalledWith('node-1', {
+        rootUpstreamProxy: upstreamProxy,
+      });
+      expect(sessionTreeMocks.createTerminalForNode).toHaveBeenCalledWith('node-1');
+      expect(appStoreMocks.createTab).toHaveBeenCalledWith('terminal', 'term-1');
     });
   });
 });
